@@ -823,7 +823,7 @@ impl Shared {
             return Extracted::New(rec, Extraction::Binary);
         }
         let text = String::from_utf8_lossy(&bytes);
-        let lang = self.languages.detect(&f.path, Some(first_line(&text)));
+        let lang = self.languages.detect(&f.path, Some(&text));
         if self.syntax.has_symbols(&lang) {
             rec.symbols = self
                 .syntax
@@ -1006,16 +1006,6 @@ fn prev_hash_if_stale(d: &IndexData, f: &Found) -> Option<Option<ContentHash>> {
         Some(e) if e.stale_for(f) => Some((!e.ignored).then_some(e.hash)),
         Some(_) => None,
     }
-}
-
-/// The first line, capped at 256 bytes (for shebang / `<?xml` detection).
-fn first_line(text: &str) -> &str {
-    let line = text.lines().next().unwrap_or_default();
-    let mut end = line.len().min(256);
-    while !line.is_char_boundary(end) {
-        end -= 1;
-    }
-    &line[..end]
 }
 
 enum Extracted {

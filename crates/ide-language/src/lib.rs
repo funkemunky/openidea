@@ -14,10 +14,12 @@ use std::path::{Path, PathBuf};
 pub const COMPOSE_SCHEMA_URL: &str =
     "https://raw.githubusercontent.com/compose-spec/compose-go/v2.16.2/schema/compose-spec.json";
 
+mod go_template;
 mod markers;
 pub mod plugin_point;
 mod registry;
 mod syntax;
+pub use go_template::is_go_template_yaml;
 pub use markers::{arduino_sketch_root, is_arduino_sketch_dir, marked_root, project_spelling};
 pub use plugin_point::PluginLanguages;
 pub use registry::{FileTypes, LanguageRegistry};

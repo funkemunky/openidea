@@ -51,4 +51,17 @@ describe("Helm Template mode", () => {
     expect(out).toContainEqual(expect.objectContaining({ text: "line 2 */}}", style: "tok-comment" }));
     expect(out).toContainEqual(expect.objectContaining({ text: "replicas", style: "tok-propertyName" }));
   });
+
+  it("loads the Go Template mode for Go-templated YAML files", async () => {
+    const desc = findLanguageDescription("Go Template", "docker-stack.yaml")!;
+    const support = await loadSupport(desc);
+    const src = 'services:\n  app:\n    image: "myapp:{{ .Tag }}"\n';
+    const state = EditorState.create({ doc: src, extensions: [support!] });
+    const out: { text: string; style: string }[] = [];
+    highlightTree(completedSyntaxTree(state), classHighlighter, (from, to, style) =>
+      out.push({ text: src.slice(from, to), style }),
+    );
+    expect(out).toContainEqual(expect.objectContaining({ text: ".Tag", style: "tok-propertyName" }));
+    expect(out).toContainEqual(expect.objectContaining({ text: "services", style: "tok-propertyName" }));
+  });
 });

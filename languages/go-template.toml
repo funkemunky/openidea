@@ -1,0 +1,14 @@
+id = "go-template"
+name = "Go Template"
+# `.tpl` is Smarty, Terraform and other template engines too: only Helm charts claim it.
+extensions = ["gotmpl", "go.tmpl", "gohtml", "go.html", "go.txt", "tmpl"]
+line-comment = "#"
+block-comment = ["{{/*", "*/}}"]
+indent = { tab-size = 2, insert-spaces = true }
+ui-mode = "Go Template"
+
+[[language-servers]]
+name = "go-template-lsp"
+command = "go-template-lsp"
+root-markers = ["go.work", "go.mod"]
+install-hint = "go install github.com/toba/go-template-lsp/cmd/go-template-lsp@latest"

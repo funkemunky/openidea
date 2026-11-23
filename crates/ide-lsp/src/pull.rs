@@ -56,7 +56,7 @@ impl LspManager {
                         server: a.server.clone(),
                         run,
                         path: d.path.clone(),
-                        uri: d.uri.clone(),
+                        uri: crate::go_template::uri_for_server(&a.server.name, &d.uri).into_owned(),
                     })
                 })
                 .collect()

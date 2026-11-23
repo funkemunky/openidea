@@ -234,15 +234,15 @@ impl Documents {
     }
 
     /// The language and mode `path` gets when opened, without opening it (previews, diffs
-    /// of other revisions), detected from `first_line` (hashbangs) or, without one, the
-    /// first line of its open buffer or of the file on disk.
+    /// of other revisions), detected from `content` (hashbangs, Go-templated YAML) or,
+    /// without one, the open buffer or a prefix of the file on disk.
     pub fn language_of(&self, path: &Path, first_line: Option<&str>) -> DocumentLanguage {
         let current = match first_line {
             Some(_) => None,
-            None => self.text_of(path).or_else(|| first_line_on_disk(path)),
+            None => self.text_of(path).or_else(|| detection_prefix_on_disk(path)),
         };
-        let first_line = first_line.or(current.as_deref()).and_then(|l| l.lines().next());
-        let language = (self.detect_language)(path, first_line);
+        let content = first_line.or(current.as_deref());
+        let language = (self.detect_language)(path, content);
         let ui_mode = (self.detect_ui_mode)(path, &language);
         DocumentLanguage { language, ui_mode }
     }
@@ -408,7 +408,7 @@ impl Documents {
         }
         let defaults = self.file_defaults();
         let loaded = Self::load_with_defaults(path, &defaults)?;
-        let language = (self.detect_language)(path, loaded.text.lines().next());
+        let language = (self.detect_language)(path, Some(&loaded.text));
         let ui_mode = (self.detect_ui_mode)(path, &language);
         // Archive entries (`<jar>!/<entry>`) are read-only and kept from language
         // servers and Local History, which only know real files.
@@ -847,11 +847,31 @@ impl Documents {
             st.disk_len = disk_len(&st.path);
             st.disk_conflict = false;
             self.set_dirty(doc, st, false);
+            let normalized = st.doc.text();
+            let language = (self.detect_language)(&st.path, Some(&normalized));
+            let ui_mode = (self.detect_ui_mode)(&st.path, &language);
+            let language_changed = language != st.language;
+            let mode_changed = ui_mode != st.ui_mode;
+            if language_changed {
+                st.language = language.clone();
+            }
+            st.ui_mode = ui_mode;
             if st.observed {
-                let text = st.doc.text();
-                for o in self.observers() {
-                    o.saved(doc, &st.path, &text);
+                if language_changed {
+                    let info = Self::info_with_text(doc, st, normalized.clone());
+                    for o in self.observers() {
+                        o.closed(doc, &st.path);
+                        o.opened(&info);
+                        o.saved(doc, &st.path, &normalized);
+                    }
+                } else {
+                    for o in self.observers() {
+                        o.saved(doc, &st.path, &normalized);
+                    }
                 }
+            }
+            if language_changed || mode_changed {
+                self.sink.emit(IdeEvent::DocLanguage { doc, language, ui_mode: st.ui_mode.clone() });
             }
             Ok(())
         }
@@ -914,9 +934,8 @@ impl Documents {
             let old_path = std::mem::replace(&mut st.path, target.clone());
             st.uri = None;
             let defaults = self.file_defaults();
-            let first_line = st.doc.text();
-            let first_line = first_line.lines().next();
-            let language = (self.detect_language)(&st.path, first_line);
+            let full_text = st.doc.text();
+            let language = (self.detect_language)(&st.path, Some(&full_text));
             let ui_mode = (self.detect_ui_mode)(&st.path, &language);
             let language_changed = language != st.language;
             st.language = language.clone();
@@ -1053,7 +1072,7 @@ impl Documents {
                 continue;
             }
             let text = st.doc.text();
-            let language = (self.detect_language)(&st.path, text.lines().next());
+            let language = (self.detect_language)(&st.path, Some(&text));
             let ui_mode = (self.detect_ui_mode)(&st.path, &language);
             if language == st.language && ui_mode == st.ui_mode {
                 continue;
@@ -1343,10 +1362,22 @@ impl Documents {
     }
 }
 
-/// The first line of a file, read no further than a hashbang needs; `None` when it can't be read.
-fn first_line_on_disk(path: &Path) -> Option<String> {
+/// A prefix of a file on disk for language detection: up to 64 KiB for YAML
+/// files (which may contain Go template actions below line 1), otherwise the
+/// first line (for hashbangs). `None` when it can't be read.
+fn detection_prefix_on_disk(path: &Path) -> Option<String> {
     use std::io::{BufRead, Read};
+    let is_yaml = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("yaml") || e.eq_ignore_ascii_case("yml"));
+    let file = std::fs::File::open(path).ok()?;
+    if is_yaml {
+        let mut buf = Vec::new();
+        file.take(64 * 1024).read_to_end(&mut buf).ok()?;
+        return Some(String::from_utf8_lossy(&buf).into_owned());
+    }
     let mut line = String::new();
-    std::io::BufReader::new(std::fs::File::open(path).ok()?.take(1024)).read_line(&mut line).ok()?;
+    std::io::BufReader::new(file.take(1024)).read_line(&mut line).ok()?;
     Some(line)
 }

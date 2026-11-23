@@ -180,7 +180,7 @@ fn symbol_info(
     if name_line >= lines.len() {
         return None;
     }
-    let language = project.languages.detect(path, lines.first().copied());
+    let language = project.languages.detect(path, Some(&text));
     let config = project.languages.get(&language);
     let line_comment = config.as_ref().and_then(|c| c.line_comment.clone());
     let mut start = name_line;

@@ -171,6 +171,50 @@ mod tests {
     }
 
     #[test]
+    fn go_template_lsp_assets() {
+        let names = [
+            "checksums.txt",
+            "go-template-lsp_darwin_amd64.tar.gz",
+            "go-template-lsp_darwin_arm64.tar.gz",
+            "go-template-lsp_linux_amd64.tar.gz",
+            "go-template-lsp_linux_arm64.tar.gz",
+            "go-template-lsp_windows_amd64.zip",
+            "go-template-lsp_windows_arm64.zip",
+        ];
+        let rules = crate::registry::find("go-template-lsp").unwrap().asset_rules();
+        assert_eq!(select_asset(&names, rules, MAC_X64), Some(names[1]));
+        assert_eq!(select_asset(&names, rules, MAC_ARM), Some(names[2]));
+        assert_eq!(select_asset(&names, rules, LINUX_X64), Some(names[3]));
+        assert_eq!(select_asset(&names, rules, LINUX_ARM), Some(names[4]));
+        assert_eq!(select_asset(&names, rules, WIN), Some(names[5]));
+        assert_eq!(select_asset(&names, rules, Platform { os: Os::Windows, arch: Arch::Arm64 }), Some(names[6]));
+    }
+
+    #[test]
+    fn helm_ls_assets() {
+        let names = [
+            "helm_ls_darwin_amd64",
+            "helm_ls_darwin_amd64.sha256sum",
+            "helm_ls_darwin_arm64",
+            "helm_ls_darwin_arm64.sha256sum",
+            "helm_ls_linux_amd64",
+            "helm_ls_linux_amd64.sha256sum",
+            "helm_ls_linux_arm",
+            "helm_ls_linux_arm64",
+            "helm_ls_linux_arm64.sha256sum",
+            "helm_ls_windows_amd64.exe",
+            "helm_ls_windows_amd64.sha256sum",
+        ];
+        let rules = crate::registry::find("helm-ls").unwrap().asset_rules();
+        assert_eq!(select_asset(&names, rules, MAC_X64), Some(names[0]));
+        assert_eq!(select_asset(&names, rules, MAC_ARM), Some(names[2]));
+        assert_eq!(select_asset(&names, rules, LINUX_X64), Some(names[4]));
+        assert_eq!(select_asset(&names, rules, LINUX_ARM), Some(names[7]));
+        assert_eq!(select_asset(&names, rules, WIN), Some(names[9]));
+        assert_eq!(select_asset(&names, rules, Platform { os: Os::Windows, arch: Arch::Arm64 }), Some(names[9]));
+    }
+
+    #[test]
     fn phoxite_assets() {
         let names = [
             "phoxite-lsp-aarch64-apple-darwin",

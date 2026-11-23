@@ -3473,9 +3473,7 @@ impl PluginWorkspace for HostWorkspace {
             .editors(&[client.into()])
             .into_iter()
             .map(|path| {
-                let language = project
-                    .languages
-                    .detect(&path, project.documents.text_of(&path).as_deref().and_then(|t| t.lines().next()));
+                let language = project.languages.detect(&path, project.documents.text_of(&path).as_deref());
                 ide_plugin::OpenEditor {
                     active: active.as_ref() == Some(&path),
                     dirty: project

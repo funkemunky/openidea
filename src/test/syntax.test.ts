@@ -23,6 +23,7 @@ const cases = [
   ["JSP", "<% if (ready) { %><p><%= value %></p><% } %>"],
   ["Angular Template", "@if (ready) {\n  <p>{{ value }}</p>\n}"],
   ["Django Template", "{% if ready %}\n  <p>{{ value|lower }}</p>\n{% endif %}"],
+  ["Go Template", "services:\n  app:\n    image: app:{{ .Tag }}\n    {{- if .Debug }}\n    ports:\n      - \"8080:8080\"\n    {{- end }}"],
   ["Helm Template", "{{- range .Values.apps }}\napiVersion: v1\nmetadata:\n  name: {{ .name | quote }}\n{{- end }}"],
 ];
 

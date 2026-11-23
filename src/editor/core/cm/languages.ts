@@ -249,9 +249,14 @@ const OWN_MODES = [
     load: () => import("./django").then((m) => m.django()),
   }),
   LanguageDescription.of({
+    name: "Go Template",
+    alias: ["go-template", "gotmpl", "gohtml", "tmpl"],
+    extensions: ["gotmpl", "go.tmpl", "gohtml", "go.html", "go.txt", "tmpl"],
+    load: () => import("./helm").then((m) => m.helmTemplate()),
+  }),
+  LanguageDescription.of({
     name: "Helm Template",
-    alias: ["helm-template", "gotmpl"],
-    extensions: ["gotmpl"],
+    alias: ["helm-template"],
     load: () => import("./helm").then((m) => m.helmTemplate()),
   }),
   LanguageDescription.of({

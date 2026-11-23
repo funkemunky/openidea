@@ -200,7 +200,7 @@ impl LspManager {
         }
         let per_server = targets.iter().map(|t| async {
             let raw = if t.caps().has("diagnosticProvider") {
-                self.pull_diagnostics(t, &snap.uri, cancel, opts.timeout).await
+                self.pull_diagnostics(t, &snap.uri_for(t), cancel, opts.timeout).await
             } else {
                 wait_for_publish(&t.server, &snap.path, since, opts, cancel).await
             };
@@ -314,7 +314,7 @@ impl LspManager {
                 // A pull asks for this text; a push server is waited on to publish for it.
                 let raw = if pull {
                     server.wait_idle(left(), cancel).await;
-                    self.pull_diagnostics(&t, &snap.uri, cancel, left()).await
+                    self.pull_diagnostics(&t, &snap.uri_for(&t), cancel, left()).await
                 } else {
                     let opts = InspectOptions { concurrency: 1, timeout: left(), settle: CHECK_SETTLE };
                     wait_for_publish(server, &snap.path, since, opts, cancel).await

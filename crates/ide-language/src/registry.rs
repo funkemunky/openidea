@@ -33,6 +33,7 @@ const BUILTIN: &[(&str, &str)] = &[
     ("gdscript", include_str!("../../../languages/gdscript.toml")),
     ("gdshader", include_str!("../../../languages/gdshader.toml")),
     ("go", include_str!("../../../languages/go.toml")),
+    ("go-template", include_str!("../../../languages/go-template.toml")),
     ("gherkin", include_str!("../../../languages/gherkin.toml")),
     ("gomod", include_str!("../../../languages/gomod.toml")),
     ("gowork", include_str!("../../../languages/gowork.toml")),
@@ -388,10 +389,11 @@ impl LanguageRegistry {
     }
 
     /// Detects by Override File Type, exact file name, then file-name pattern
-    /// (`Dockerfile.*`), then extension (longest compound first, e.g. `d.ts`),
-    /// then hashbang / first line; falls back to plaintext. The user's patterns
-    /// win over the definitions'.
-    pub fn detect(&self, path: &Path, first_line: Option<&str>) -> LanguageId {
+    /// (`Dockerfile.*`), then framework folder (`templates/` in Helm / Django),
+    /// then extension (longest compound first, e.g. `d.ts`, refining YAML files
+    /// containing Go template actions to `go-template`), then hashbang / first
+    /// line; falls back to plaintext. The user's patterns win over the definitions'.
+    pub fn detect(&self, path: &Path, content: Option<&str>) -> LanguageId {
         let state = self.state();
         let (t, languages) = (&state.tables, &state.languages);
         if !t.overrides.is_empty()
@@ -414,10 +416,17 @@ impl LanguageRegistry {
         while let Some(dot) = rest.find('.') {
             rest = &rest[dot + 1..];
             if let Some(&i) = t.by_ext.get(rest) {
-                return languages[i].id.clone();
+                let id = &languages[i].id;
+                if id.as_str() == "yaml"
+                    && content.is_some_and(crate::is_go_template_yaml)
+                    && let Some(go_tpl) = languages.iter().find(|l| l.id.as_str() == "go-template")
+                {
+                    return go_tpl.id.clone();
+                }
+                return id.clone();
             }
         }
-        if let Some(line) = first_line {
+        if let Some(line) = content.and_then(|s| s.lines().next()) {
             if let Some((_, i)) = t.hashbangs.iter().find(|(h, _)| hashbang_runs(line, h)) {
                 return languages[*i].id.clone();
             }
@@ -549,6 +558,7 @@ mod tests {
         "F#",
         "Gas",
         "Gherkin",
+        "Go Template",
         "Groovy",
         "Haskell",
         "Haxe",
@@ -1003,13 +1013,84 @@ mod tests {
         assert_eq!(detect("charts/podinfo/templates/tests/connection.yml"), "helm-template");
         assert_eq!(detect("charts/podinfo/templates/_helpers.tpl"), "helm-template");
         assert_eq!(detect("charts/podinfo/templates/NOTES.txt"), "helm-template");
+        assert_eq!(detect("charts/podinfo/templates/helpers.gotmpl"), "helm-template");
         // No `Chart.yaml` / `Chart.yml` above this `templates` folder.
         assert_eq!(detect("k8s/templates/deployment.yaml"), "yaml");
-        assert_eq!(detect("common.gotmpl"), "helm-template");
+        assert_eq!(detect("common.gotmpl"), "go-template");
         // Outside a chart, `.tpl` belongs to other template engines (Smarty, Terraform).
         assert_ne!(detect("site/index.tpl"), "helm-template");
         assert!(reg.is_framework_marker(&root.join("charts/podinfo/Chart.yaml")));
         assert!(reg.is_framework_marker(&root.join("charts/podinfo/Chart.yml")));
+
+        // Helm templates use helm-ls; YAML files below Chart.yaml also get helm-ls as a companion.
+        let helm = reg.get(&LanguageId::new("helm-template")).unwrap();
+        assert_eq!(helm.language_servers.len(), 1);
+        assert_eq!(
+            (helm.language_servers[0].name.as_str(), helm.language_servers[0].command.as_str()),
+            ("helm-ls", "helm_ls")
+        );
+        assert_eq!(helm.language_servers[0].args, ["serve"]);
+        assert_eq!(helm.language_servers[0].root_markers, ["Chart.yaml", "Chart.yml"]);
+
+        let yaml = reg.get(&LanguageId::new("yaml")).unwrap();
+        let helm_yaml = yaml.language_servers.iter().find(|s| s.name == "helm-ls").unwrap();
+        assert!(helm_yaml.require_root_marker && !helm_yaml.fallback);
+        assert_eq!(
+            crate::marked_root(Some(root), &root.join("charts/podinfo/values.yaml"), &helm_yaml.root_markers),
+            Some(root.join("charts/podinfo"))
+        );
+        assert_eq!(
+            crate::marked_root(Some(root), &root.join("k8s/templates/deployment.yaml"), &helm_yaml.root_markers),
+            None
+        );
+    }
+
+    #[test]
+    fn go_template_extensions_and_templated_yaml_files_are_detected() {
+        let reg = reg().fork();
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("charts/app/templates")).unwrap();
+        std::fs::write(root.join("charts/app/Chart.yaml"), "apiVersion: v2\nname: app\n").unwrap();
+
+        for file in [
+            "docker-stack.gotmpl",
+            "docker-stack.yaml.gotmpl",
+            "docker-stack.yml.gotmpl",
+            "docker-stack.yaml.tmpl",
+            "docker-stack.yml.tmpl",
+            "docker-stack.go.tmpl",
+            "page.gohtml",
+            "page.go.html",
+            "message.go.txt",
+            "config.tmpl",
+        ] {
+            assert_eq!(reg.detect(&root.join(file), None).as_str(), "go-template", "{file}");
+        }
+        // `.html.tmpl` stays HTML (longest compound extension).
+        assert_eq!(reg.detect(&root.join("page.html.tmpl"), None).as_str(), "html");
+
+        let stack = "services:\n  app:\n    image: myapp:{{ .Tag }}\n    {{- if .Debug }}\n    ports:\n      - \"8080:8080\"\n    {{- end }}\n";
+        let plain_yaml = "services:\n  db:\n    image: postgres:16\n";
+        assert_eq!(reg.detect(&root.join("docker-stack.yaml"), Some(stack)).as_str(), "go-template");
+        assert_eq!(reg.detect(&root.join("docker-stack.yml"), Some(stack)).as_str(), "go-template");
+        assert_eq!(reg.detect(&root.join("docker-stack.yaml"), Some(plain_yaml)).as_str(), "yaml");
+        // Helm chart templates always stay `helm-template`, never downgraded to `go-template`.
+        assert_eq!(reg.detect(&root.join("charts/app/templates/deploy.yaml"), Some(stack)).as_str(), "helm-template");
+        // Explicit per-file Override File Type wins over Go template content detection.
+        let files = FileSettings {
+            file_type_overrides: [("docker-stack.yaml".to_owned(), "yaml".to_owned())].into(),
+            ..Default::default()
+        };
+        reg.set_file_types(FileTypes::from_settings(&files, Some(root)));
+        assert_eq!(reg.detect(&root.join("docker-stack.yaml"), Some(stack)).as_str(), "yaml");
+
+        let go_tpl = reg.get(&LanguageId::new("go-template")).unwrap();
+        assert_eq!(go_tpl.language_servers.len(), 1);
+        assert_eq!(
+            (go_tpl.language_servers[0].name.as_str(), go_tpl.language_servers[0].command.as_str()),
+            ("go-template-lsp", "go-template-lsp")
+        );
     }
 
     #[test]

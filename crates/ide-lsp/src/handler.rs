@@ -356,6 +356,11 @@ impl ClientHandler {
         params.diagnostics = lenient_diagnostics(&self.server.name, raw.unwrap_or(Value::Null));
         drop_compiler_duplicates(&mut params.diagnostics);
         let Some(path) = uri_to_path(params.uri.as_str())
+            .map(
+                |p| {
+                    if self.server.name == crate::go_template::SERVER { crate::go_template::unalias_path(p) } else { p }
+                },
+            )
             .or_else(|| crate::notebook::is_cell_uri(params.uri.as_str()).then(|| PathBuf::from(params.uri.as_str())))
         else {
             return;

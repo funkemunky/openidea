@@ -29,7 +29,7 @@ pub(crate) fn literals_of(
     path: &Path,
     text: &str,
 ) -> Option<Vec<ide_search::LiteralRange>> {
-    let language = project.languages.detect(path, text.lines().next());
+    let language = project.languages.detect(path, Some(text));
     Some(syntax.literals(&language, text)?.into_iter().map(literal_range).collect())
 }
 

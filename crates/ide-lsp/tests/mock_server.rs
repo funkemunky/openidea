@@ -8464,3 +8464,159 @@ async fn hierarchy_refactorings_use_phoxites_requests_when_the_server_advertises
     assert_eq!(e.kind, ide_core::error::ErrorKind::Protocol);
     assert_eq!(e.message, "any-name: index out of bounds");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn go_template_lsp_aliases_yaml_uris_and_maps_diagnostics_and_definitions_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    let languages = Arc::new(LanguageRegistry::load(None).unwrap());
+    let events: Arc<Mutex<Vec<IdeEvent>>> = Arc::default();
+    let sink = {
+        let events = events.clone();
+        Arc::new(move |e: IdeEvent| events.lock().push(e))
+    };
+    let launcher = Arc::new(MockLauncher::default());
+    *launcher.state("go-template-lsp").caps.lock() = incremental_caps();
+    let mgr = LspManager::with_launcher(root.clone(), languages.clone(), sink, launcher.clone());
+
+    let stack_path = root.join("docker-stack.yaml");
+    let stack_text = "{{ define \"img\" }}nginx{{ end }}\nservices:\n  web:\n    image: {{ template \"img\" . }}\n";
+    std::fs::write(&stack_path, stack_text).unwrap();
+    let stack_lang = languages.detect(&stack_path, Some(stack_text));
+    assert_eq!(stack_lang.as_str(), "go-template");
+
+    let gotmpl_path = root.join("extra.yaml.gotmpl");
+    let gotmpl_text = "name: {{ .Name }}\n";
+    std::fs::write(&gotmpl_path, gotmpl_text).unwrap();
+    let gotmpl_lang = languages.detect(&gotmpl_path, Some(gotmpl_text));
+    assert_eq!(gotmpl_lang.as_str(), "go-template");
+
+    let stack_doc = DocId::next();
+    let gotmpl_doc = DocId::next();
+    mgr.did_open(stack_doc, &stack_path, &stack_lang, 0, stack_text);
+    mgr.did_open(gotmpl_doc, &gotmpl_path, &gotmpl_lang, 0, gotmpl_text);
+    eventually(|| mgr.servers().iter().any(|s| s.name == "go-template-lsp" && s.status == ServerStatus::Ready)).await;
+
+    let server = launcher.state("go-template-lsp");
+    eventually(|| server.notified("textDocument/didOpen").len() == 2).await;
+
+    let expected_alias_uri = format!("{}.openidea-go-template.gotmpl", uri_of(&stack_path));
+    let opened_uris: Vec<String> = server
+        .notified("textDocument/didOpen")
+        .iter()
+        .map(|p| p["textDocument"]["uri"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(opened_uris.contains(&expected_alias_uri), "yaml template must be aliased: {opened_uris:?}");
+    assert!(opened_uris.contains(&uri_of(&gotmpl_path)), ".gotmpl keeps its real URI: {opened_uris:?}");
+
+    // Diagnostics published for the aliased URI map back to the real `.yaml` file path.
+    server
+        .peer()
+        .notify(
+            "textDocument/publishDiagnostics",
+            json!({
+                "uri": expected_alias_uri,
+                "diagnostics": [{
+                    "range": { "start": { "line": 3, "character": 11 }, "end": { "line": 3, "character": 20 } },
+                    "severity": 1,
+                    "message": "undefined template"
+                }]
+            }),
+        )
+        .unwrap();
+    eventually(|| {
+        events.lock().iter().any(|e| {
+            matches!(
+                e,
+                IdeEvent::Diagnostics { path, source, items }
+                    if path.0 == stack_path && source == "go-template-lsp" && items.len() == 1
+                        && items[0].message == "undefined template"
+            )
+        })
+    })
+    .await;
+
+    // Go-to-definition sends the aliased URI and maps the returned location back to `.yaml`.
+    server.respond(
+        "textDocument/definition",
+        json!([{
+            "uri": expected_alias_uri,
+            "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 16 } }
+        }]),
+    );
+    let defs = mgr.goto(stack_doc, Pos::new(3, 22), GotoKind::Definition).await.unwrap();
+    assert_eq!(defs.len(), 1);
+    assert_eq!(defs[0].path.as_ref(), stack_path.as_path());
+    assert_eq!(server.requested("textDocument/definition")[0]["textDocument"]["uri"], expected_alias_uri);
+
+    mgr.shutdown_all().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn helm_charts_route_templates_and_values_to_helm_ls() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    std::fs::create_dir_all(root.join("charts/podinfo/templates")).unwrap();
+    std::fs::create_dir_all(root.join("k8s")).unwrap();
+    std::fs::write(root.join("charts/podinfo/Chart.yaml"), "apiVersion: v2\nname: podinfo\n").unwrap();
+    let deploy_path = root.join("charts/podinfo/templates/deployment.yaml");
+    let values_path = root.join("charts/podinfo/values.yaml");
+    let plain_path = root.join("k8s/deployment.yaml");
+    let deploy_text = "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\n";
+    let values_text = "replicaCount: 1\n";
+    let plain_text = "apiVersion: apps/v1\nkind: Deployment\n";
+    std::fs::write(&deploy_path, deploy_text).unwrap();
+    std::fs::write(&values_path, values_text).unwrap();
+    std::fs::write(&plain_path, plain_text).unwrap();
+
+    let languages = Arc::new(LanguageRegistry::load(None).unwrap());
+    let sink = Arc::new(|_| {});
+    let launcher = Arc::new(MockLauncher::default());
+    *launcher.state("helm-ls").caps.lock() = incremental_caps();
+    *launcher.state("yaml-language-server").caps.lock() = incremental_caps();
+    let mgr = LspManager::with_launcher(root.clone(), languages.clone(), sink, launcher.clone());
+
+    let deploy_lang = languages.detect(&deploy_path, Some(deploy_text));
+    let values_lang = languages.detect(&values_path, Some(values_text));
+    let plain_lang = languages.detect(&plain_path, Some(plain_text));
+    assert_eq!(deploy_lang.as_str(), "helm-template");
+    assert_eq!(values_lang.as_str(), "yaml");
+    assert_eq!(plain_lang.as_str(), "yaml");
+
+    mgr.did_open(DocId::next(), &deploy_path, &deploy_lang, 0, deploy_text);
+    mgr.did_open(DocId::next(), &values_path, &values_lang, 0, values_text);
+    mgr.did_open(DocId::next(), &plain_path, &plain_lang, 0, plain_text);
+    eventually(|| mgr.servers().iter().any(|s| s.name == "helm-ls" && s.status == ServerStatus::Ready)).await;
+    eventually(|| mgr.servers().iter().any(|s| s.name == "yaml-language-server" && s.status == ServerStatus::Ready))
+        .await;
+
+    let helm = launcher.state("helm-ls");
+    let yamlls = launcher.state("yaml-language-server");
+    eventually(|| helm.notified("textDocument/didOpen").len() == 2).await;
+    eventually(|| yamlls.notified("textDocument/didOpen").len() == 2).await;
+
+    let helm_opens: Vec<(String, String)> = helm
+        .notified("textDocument/didOpen")
+        .iter()
+        .map(|p| {
+            (
+                p["textDocument"]["uri"].as_str().unwrap().to_owned(),
+                p["textDocument"]["languageId"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert!(helm_opens.contains(&(uri_of(&deploy_path), "helm-template".into())));
+    assert!(helm_opens.contains(&(uri_of(&values_path), "yaml".into())));
+    assert!(!helm_opens.iter().any(|(u, _)| u == &uri_of(&plain_path)), "non-chart YAML must not open on helm-ls");
+
+    let yamlls_uris: Vec<String> = yamlls
+        .notified("textDocument/didOpen")
+        .iter()
+        .map(|p| p["textDocument"]["uri"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(yamlls_uris.contains(&uri_of(&values_path)));
+    assert!(yamlls_uris.contains(&uri_of(&plain_path)));
+    assert!(!yamlls_uris.contains(&uri_of(&deploy_path)), "Helm template must not open on yaml-language-server");
+
+    mgr.shutdown_all().await;
+}

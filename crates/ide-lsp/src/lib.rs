@@ -18,6 +18,7 @@ mod file_watch;
 mod flutter_outline;
 mod go_mod;
 mod go_scope;
+mod go_template;
 mod handler;
 mod injections;
 mod inspect;
@@ -161,10 +162,10 @@ struct FlutterOutline {
 }
 
 impl DocState {
-    fn did_open_params(&self) -> Value {
+    fn did_open_params(&self, server: &str) -> Value {
         json!({
             "textDocument": {
-                "uri": self.uri,
+                "uri": go_template::uri_for_server(server, &self.uri),
                 "languageId": self.language.as_str(),
                 "version": self.version,
                 "text": self.text.as_str(),
@@ -201,8 +202,11 @@ struct DocSnap {
 }
 
 impl DocSnap {
-    fn ident(&self) -> Value {
-        json!({ "uri": self.uri })
+    fn ident(&self, t: &Target) -> Value {
+        json!({ "uri": go_template::uri_for_server(&t.server.name, &self.uri) })
+    }
+    fn uri_for<'a>(&'a self, t: &Target) -> std::borrow::Cow<'a, lsp::Uri> {
+        go_template::uri_for_server(&t.server.name, &self.uri)
     }
     fn position(&self, t: &Target, pos: Pos) -> lsp::Position {
         self.text.ide_to_lsp(t.enc(), pos)
@@ -211,7 +215,7 @@ impl DocSnap {
         lsp_range(&self.text, t.enc(), r)
     }
     fn pos_params(&self, t: &Target, pos: Pos) -> Value {
-        json!({ "textDocument": self.ident(), "position": self.position(t, pos) })
+        json!({ "textDocument": self.ident(t), "position": self.position(t, pos) })
     }
     /// Whether `t` is asked about `pos`: the Angular server not about the
     /// TypeScript outside a component's template and styles (see [`angular`]).
@@ -330,7 +334,10 @@ fn rpc_err(server: &str, method: &str, e: RpcError) -> IdeError {
 /// first (one a references search opened).
 fn user_did_open(server: &Server, run: &Running, path: &Path, uri: &lsp::Uri, params: Value) {
     if server.take_transient(path, run.generation)
-        && let Err(e) = run.peer.notify("textDocument/didClose", json!({ "textDocument": { "uri": uri } }))
+        && let Err(e) = run.peer.notify(
+            "textDocument/didClose",
+            json!({ "textDocument": { "uri": go_template::uri_for_server(&server.name, uri) } }),
+        )
     {
         tracing::debug!("{}: didClose: {e}", server.name);
     }
@@ -798,7 +805,7 @@ impl LspManager {
                     let mut attached = Attached { server: server.clone(), opened_gen: None };
                     if let Some(run) = server.running() {
                         if run.caps.read().open_close {
-                            user_did_open(server, &run, &d.path, &d.uri, d.did_open_params());
+                            user_did_open(server, &run, &d.path, &d.uri, d.did_open_params(&server.name));
                         }
                         attached.opened_gen = Some(run.generation);
                         opened.push((id, server.clone()));
@@ -1073,7 +1080,7 @@ impl LspManager {
             } else {
                 let open_close = run.caps.read().open_close;
                 for (id, d) in docs.iter_mut().filter(|(_, d)| d.notebook.is_none()) {
-                    let params = d.did_open_params();
+                    let params = d.did_open_params(&server.name);
                     for a in
                         d.servers.iter_mut().filter(|a| a.server.id == server.id && a.opened_gen != Some(generation))
                     {
@@ -1237,8 +1244,13 @@ impl LspManager {
     }
 
     pub(crate) fn conv(&self, enc: Encoding) -> Conv<'_> {
-        Conv::new(enc, move |p: &Path| self.text_for_path(p))
-            .with_injections(move |loc| self.map_injected_location(loc), move |edit| self.map_injected_edit(edit))
+        Conv::new(enc, move |p: &Path| self.text_for_path(p)).with_injections(
+            move |loc| self.map_injected_location(go_template::unalias_location(loc)),
+            move |edit| {
+                go_template::unalias_edit(edit);
+                self.map_injected_edit(edit);
+            },
+        )
     }
 
     // ---- document sync (driven by ide-workspace's DocumentObserver) ----
@@ -1303,11 +1315,18 @@ impl LspManager {
             let mut docs = self.docs.lock();
             let already_detected =
                 compose_detected && docs.values().any(|d| d.compose_detected && d.path == state.path);
-            let params = state.did_open_params();
             for a in &mut state.servers {
                 if let Some(run) = a.server.running() {
                     if run.caps.read().open_close {
-                        user_did_open(&a.server, &run, &state.path, &state.uri, params.clone());
+                        let params = json!({
+                            "textDocument": {
+                                "uri": go_template::uri_for_server(&a.server.name, &state.uri),
+                                "languageId": state.language.as_str(),
+                                "version": state.version,
+                                "text": state.text.as_str(),
+                            }
+                        });
+                        user_did_open(&a.server, &run, &state.path, &state.uri, params);
                     }
                     a.opened_gen = Some(run.generation);
                 }
@@ -1394,7 +1413,7 @@ impl LspManager {
             };
             let content = did_change_content(sync, in_sync, key, &events, &full, text.as_str());
             let params = json!({
-                "textDocument": { "uri": d.uri, "version": d.version },
+                "textDocument": { "uri": go_template::uri_for_server(&server.name, &d.uri), "version": d.version },
                 "contentChanges": content,
             });
             if let Err(e) = run.peer.notify("textDocument/didChange", params) {
@@ -1431,7 +1450,7 @@ impl LspManager {
                 continue;
             }
             let params = json!({
-                "textDocument": { "uri": d.uri, "version": d.version },
+                "textDocument": { "uri": go_template::uri_for_server(&server.name, &d.uri), "version": d.version },
                 "contentChanges": [{ "text": d.text.as_str() }],
             });
             if let Err(e) = run.peer.notify("textDocument/didChange", params) {
@@ -1452,7 +1471,7 @@ impl LspManager {
                 continue;
             }
             let Some(include_text) = run.caps.read().save else { continue };
-            let mut params = json!({ "textDocument": { "uri": d.uri } });
+            let mut params = json!({ "textDocument": { "uri": go_template::uri_for_server(&a.server.name, &d.uri) } });
             if include_text {
                 params["text"] = json!(text);
             }
@@ -1489,7 +1508,10 @@ impl LspManager {
             let Some(run) = a.server.running() else { continue };
             if a.opened_gen == Some(run.generation)
                 && run.caps.read().open_close
-                && let Err(e) = run.peer.notify("textDocument/didClose", json!({ "textDocument": { "uri": d.uri } }))
+                && let Err(e) = run.peer.notify(
+                    "textDocument/didClose",
+                    json!({ "textDocument": { "uri": go_template::uri_for_server(&a.server.name, &d.uri) } }),
+                )
             {
                 tracing::debug!("{}: didClose: {e}", a.server.name);
             }
@@ -2413,7 +2435,7 @@ impl LspManager {
         let targets = self.ready_targets(&snap.servers, |c| c.has("documentSymbolProvider")).await;
         let mut out = Outcome::new();
         for t in &targets {
-            let params = json!({ "textDocument": snap.ident() });
+            let params = json!({ "textDocument": snap.ident(t) });
             match self
                 .call::<_, Option<lsp::DocumentSymbolResponse>>(
                     t,
@@ -2551,7 +2573,7 @@ impl LspManager {
             if !only.is_empty() {
                 context["only"] = json!(only);
             }
-            let params = json!({ "textDocument": snap.ident(), "range": lsp_range, "context": context });
+            let params = json!({ "textDocument": snap.ident(t), "range": lsp_range, "context": context });
             async move {
                 (
                     t,
@@ -3259,7 +3281,7 @@ impl LspManager {
         let (snap, targets) = self.doc_targets(doc, feature, |c| c.has(cap)).await?;
         let t = &targets[0];
         let mut params = json!({
-            "textDocument": snap.ident(),
+            "textDocument": snap.ident(t),
             "options": { "tabSize": options.tab_size, "insertSpaces": options.insert_spaces },
         });
         if let Some(r) = range {
@@ -3273,7 +3295,7 @@ impl LspManager {
         let (snap, targets) = self.doc_targets(doc, "inlay hints", |c| c.has("inlayHintProvider")).await?;
         let angular = angular::serves_inlay_hints(snap.language.as_str(), snap.text.as_str());
         let requests = targets.iter().filter(|t| angular || t.server.name != angular::SERVER).map(|t| {
-            let params = json!({ "textDocument": snap.ident(), "range": snap.range(t, range) });
+            let params = json!({ "textDocument": snap.ident(t), "range": snap.range(t, range) });
             async move {
                 (
                     t,
@@ -3310,7 +3332,7 @@ impl LspManager {
         let targets =
             self.ready_targets(&snap.servers, |c| c.semantic_tokens_full() && c.semantic_legend.is_some()).await;
         let Some(t) = targets.first() else { return Ok(None) };
-        let params = json!({ "textDocument": snap.ident() });
+        let params = json!({ "textDocument": snap.ident(t) });
         let r: Option<Value> =
             self.call_retrying(t, "textDocument/semanticTokens/full", params, DEFAULT_TIMEOUT).await?;
         let Some(data) = r.as_ref().and_then(|v| v.get("data")).and_then(Value::as_array) else { return Ok(None) };
@@ -3330,7 +3352,7 @@ impl LspManager {
     pub async fn code_lens(&self, doc: DocId) -> IdeResult<Vec<CodeLens>> {
         let (snap, targets) = self.doc_targets(doc, "code lens", |c| c.has("codeLensProvider")).await?;
         let requests = targets.iter().map(|t| {
-            let params = json!({ "textDocument": snap.ident() });
+            let params = json!({ "textDocument": snap.ident(t) });
             async move {
                 let lenses = self
                     .call_retrying::<_, Option<Vec<lsp::CodeLens>>>(t, "textDocument/codeLens", params, DEFAULT_TIMEOUT)
@@ -3370,7 +3392,7 @@ impl LspManager {
     pub async fn document_links(&self, doc: DocId) -> IdeResult<Vec<DocumentLink>> {
         let (snap, targets) = self.doc_targets(doc, "document links", |c| c.has("documentLinkProvider")).await?;
         let requests = targets.iter().map(|t| {
-            let params = json!({ "textDocument": snap.ident() });
+            let params = json!({ "textDocument": snap.ident(t) });
             async move {
                 let links = self
                     .call::<_, Option<Vec<lsp::DocumentLink>>>(
@@ -4191,8 +4213,10 @@ impl LspManager {
                     if let Some(run) = a.server.running()
                         && a.opened_gen == Some(run.generation)
                         && run.caps.read().open_close
-                        && let Err(e) =
-                            run.peer.notify("textDocument/didClose", json!({ "textDocument": { "uri": d.uri } }))
+                        && let Err(e) = run.peer.notify(
+                            "textDocument/didClose",
+                            json!({ "textDocument": { "uri": go_template::uri_for_server(&a.server.name, &d.uri) } }),
+                        )
                     {
                         tracing::debug!("{}: didClose: {e}", a.server.name);
                     }

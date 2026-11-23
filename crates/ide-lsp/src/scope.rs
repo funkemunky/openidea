@@ -448,9 +448,9 @@ impl LspManager {
             if docs.values().any(|d| d.canonical == canonical) {
                 continue;
             }
-            let uri = crate::uri::path_to_uri(&path);
+            let uri = crate::go_template::uri_for_server(&t.server.name, &crate::uri::path_to_uri(&path)).into_owned();
             if t.server.hold_transient(&path, t.run.generation) {
-                let language = self.languages.detect(&path, text.lines().next());
+                let language = self.languages.detect(&path, Some(&text));
                 let params = json!({
                     "textDocument": { "uri": uri, "languageId": language.as_str(), "version": 0, "text": text }
                 });
@@ -513,7 +513,7 @@ impl TransientFiles<'_> {
         diagnostics: bool,
     ) -> Option<tokio::sync::watch::Receiver<Vec<lsp::Diagnostic>>> {
         let _docs = self.mgr.docs.lock();
-        let uri = crate::uri::path_to_uri(path);
+        let uri = crate::go_template::uri_for_server(&self.server.name, &crate::uri::path_to_uri(path)).into_owned();
         let open = self.server.hold_transient(path, self.run.generation);
         let receiver = diagnostics.then(|| self.server.watch_transient_diagnostics(path));
         if open {

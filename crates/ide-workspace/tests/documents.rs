@@ -223,6 +223,46 @@ fn ui_modes_are_redetected_without_a_language_change() {
     assert_eq!(rec.log.lock().len(), opened, "language servers keep the document");
 }
 
+#[test]
+fn saving_a_yaml_file_with_go_template_content_redetects_its_language() {
+    let tmp = tempfile::tempdir().unwrap();
+    let events: Arc<Mutex<Vec<IdeEvent>>> = Arc::default();
+    let sink: SharedSink = {
+        let events = events.clone();
+        Arc::new(move |e: IdeEvent| events.lock().push(e))
+    };
+    let docs = Documents::new(
+        sink,
+        Box::new(|p: &Path, content: Option<&str>| {
+            if p.extension().is_some_and(|e| e == "yaml") && content.is_some_and(|t| t.contains("{{ .")) {
+                LanguageId::new("go-template")
+            } else {
+                LanguageId::new("yaml")
+            }
+        }),
+    );
+    let rec = Arc::new(Recorder::default());
+    docs.add_observer(rec.clone());
+    let path = tmp.path().join("docker-stack.yaml");
+    fs::write(&path, "services:\n  web:\n    image: nginx\n").unwrap();
+
+    let info = docs.open(&path).unwrap();
+    assert_eq!(info.language.as_str(), "yaml");
+
+    docs.replace_all(info.id, "services:\n  web:\n    image: nginx:{{ .Tag }}\n").unwrap();
+    docs.save(info.id).unwrap();
+
+    assert_eq!(docs.snapshot(info.id).unwrap().language.as_str(), "go-template");
+    assert_eq!(docs.language_of(&path, None).language.as_str(), "go-template");
+    assert!(events.lock().iter().any(|e| matches!(
+        e,
+        IdeEvent::DocLanguage { doc, language, .. } if *doc == info.id && language.as_str() == "go-template"
+    )));
+    let log = rec.log.lock();
+    assert!(log.iter().any(|entry| entry == "close"));
+    assert_eq!(log.iter().filter(|entry| entry.starts_with("open ")).count(), 2);
+}
+
 fn dirty_events(events: &[IdeEvent]) -> Vec<bool> {
     events.iter().filter_map(|e| if let IdeEvent::DocDirty { dirty, .. } = e { Some(*dirty) } else { None }).collect()
 }
