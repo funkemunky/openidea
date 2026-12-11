@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=OpenIDEA
+Comment=An open-source IDE inspired by IntelliJ IDEA
+Exec=openidea-wrapper @@ %F @@
+Icon=ai.l0ng.openidea
+Terminal=false
+Categories=Development;IDE;
+Keywords=IDE;Editor;Development;Programming;Code;Rust;Java;Python;TypeScript;
+StartupNotify=true
+StartupWMClass=ai.l0ng.openidea
+MimeType=text/plain;inode/directory;

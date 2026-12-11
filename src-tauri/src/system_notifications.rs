@@ -44,8 +44,11 @@ impl State {
         self.targets.lock().remove(&id)
     }
 
-    fn clear_window(&self, window: &str) {
-        self.targets.lock().retain(|_, w| w != window);
+    fn clear_window(&self, window: &str) -> Vec<i32> {
+        let mut targets = self.targets.lock();
+        let removed: Vec<i32> = targets.iter().filter(|(_, w)| w.as_str() == window).map(|(&id, _)| id).collect();
+        targets.retain(|_, w| w != window);
+        removed
     }
 }
 
@@ -54,6 +57,11 @@ static STATE: LazyLock<State> = LazyLock::new(State::new);
 /// Registers the notification plugin's activation handler once.
 pub fn init(app: &AppHandle) {
     if STATE.ready.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    if ide_core::platform::is_flatpak() {
+        portal::init(app);
         return;
     }
     // macOS: with an action handler the plugin parks a thread per toast until it is clicked,
@@ -77,7 +85,13 @@ pub fn init(app: &AppHandle) {
 
 /// Project closed or window replaced: drop click targets for that owner.
 pub fn clear_window(window: &str) {
-    STATE.clear_window(window);
+    let removed = STATE.clear_window(window);
+    #[cfg(target_os = "linux")]
+    if ide_core::platform::is_flatpak() && !removed.is_empty() {
+        portal::remove(removed);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = removed;
 }
 
 /// Show an OS toast when the setting is on and no OpenIDEA window is focused.
@@ -98,6 +112,13 @@ fn deliver(app: &AppHandle, window: &str, title: &str, body: &str) {
     }
     init(app);
     if !STATE.ready.load(Ordering::Acquire) {
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    if ide_core::platform::is_flatpak() {
+        let id = STATE.next_id.fetch_add(1, Ordering::Relaxed);
+        STATE.put_target(id, window.to_owned());
+        portal::show(id, title.to_owned(), body.to_owned());
         return;
     }
     // Desktop always reports Granted without an OS prompt (not proof of visible delivery).
@@ -121,6 +142,70 @@ fn deliver(app: &AppHandle, window: &str, title: &str, body: &str) {
     if let Err(e) = builder.show() {
         tracing::debug!("system notification not shown: {e}");
         STATE.take_target(id);
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod portal {
+    use super::{STATE, activate};
+    use ashpd::desktop::notification::{Notification, NotificationProxy};
+    use futures::StreamExt;
+    use tauri::AppHandle;
+
+    const ACTION_FOCUS: &str = "focus";
+    const ID_PREFIX: &str = "openidea-";
+
+    pub fn portal_id(id: i32) -> String {
+        format!("{ID_PREFIX}{id}")
+    }
+
+    pub fn parse_portal_id(raw: &str) -> Option<i32> {
+        raw.strip_prefix(ID_PREFIX)?.parse::<i32>().ok()
+    }
+
+    pub fn init(app: &AppHandle) {
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let Ok(proxy) = NotificationProxy::new().await else {
+                tracing::debug!("notification portal unavailable");
+                return;
+            };
+            let Ok(mut actions) = proxy.receive_action_invoked().await else {
+                tracing::debug!("notification portal action stream unavailable");
+                return;
+            };
+            while let Some(action) = actions.next().await {
+                if (action.name() == ACTION_FOCUS || action.name() == "default")
+                    && let Some(id) = parse_portal_id(action.id())
+                {
+                    activate(&handle, id);
+                }
+            }
+        });
+    }
+
+    pub fn show(id: i32, title: String, body: String) {
+        tauri::async_runtime::spawn(async move {
+            let res = async {
+                let proxy = NotificationProxy::new().await?;
+                let notification = Notification::new(&title).body(Some(body.as_str())).default_action(ACTION_FOCUS);
+                proxy.add_notification(&portal_id(id), notification).await
+            }
+            .await;
+            if let Err(e) = res {
+                tracing::debug!("portal notification not shown: {e}");
+                STATE.take_target(id);
+            }
+        });
+    }
+
+    pub fn remove(ids: Vec<i32>) {
+        tauri::async_runtime::spawn(async move {
+            let Ok(proxy) = NotificationProxy::new().await else { return };
+            for id in ids {
+                let _ = proxy.remove_notification(&portal_id(id)).await;
+            }
+        });
     }
 }
 
@@ -150,8 +235,18 @@ mod tests {
         let state = State::new();
         state.put_target(1, "w1".into());
         state.put_target(2, "w2".into());
-        state.clear_window("w1");
+        let removed = state.clear_window("w1");
+        assert_eq!(removed, vec![1]);
         assert!(state.take_target(1).is_none());
         assert_eq!(state.take_target(2).as_deref(), Some("w2"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn portal_ids_round_trip_and_reject_foreign_ids() {
+        let raw = portal::portal_id(42);
+        assert_eq!(portal::parse_portal_id(&raw), Some(42));
+        assert_eq!(portal::parse_portal_id("other-42"), None);
+        assert_eq!(portal::parse_portal_id("openidea-notanumber"), None);
     }
 }

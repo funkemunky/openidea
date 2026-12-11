@@ -31,10 +31,11 @@ pub fn inherit_login_shell_path(identifier: &str) -> Option<impl FnOnce() + use<
     let cached = cache.as_ref().and_then(|c| std::fs::read_to_string(c).ok()).filter(|p| !p.trim().is_empty());
     let refresh = cached.is_some();
     let path = match cached {
-        Some(path) => path,
+        Some(path) => apply_flatpak_path_str(&path),
         None => {
             // Slow shell rc files must not delay the first start indefinitely.
-            let env = read_login_env(&login_shell(), Duration::from_secs(3))?;
+            let mut env = read_login_env(&login_shell(), Duration::from_secs(3))?;
+            apply_flatpak_path_env(&mut env);
             let fresh = login_path(&env)?;
             ide_core::process::set_shell_env(env);
             if let Some(cache) = &cache {
@@ -48,7 +49,8 @@ pub fn inherit_login_shell_path(identifier: &str) -> Option<impl FnOnce() + use<
     let cache = cache.filter(|_| refresh)?;
     Some(move || {
         std::thread::spawn(move || {
-            let Some(env) = read_login_env(&login_shell(), Duration::from_secs(10)) else { return };
+            let Some(mut env) = read_login_env(&login_shell(), Duration::from_secs(10)) else { return };
+            apply_flatpak_path_env(&mut env);
             if let Some(fresh) = login_path(&env) {
                 write_cache(&cache, &fresh);
             }
@@ -85,7 +87,8 @@ pub fn inherit_login_shell_env(identifier: &str) {
     record_startup_env();
     let cache = path_cache(identifier);
     match read_login_env(&login_shell(), SERVER_READ_TIMEOUT) {
-        Some(env) => {
+        Some(mut env) => {
+            apply_flatpak_path_env(&mut env);
             for (k, v) in &env {
                 // SAFETY: documented to run at startup before any other thread reads the environment.
                 unsafe { std::env::set_var(k, v) };
@@ -99,7 +102,7 @@ pub fn inherit_login_shell_env(identifier: &str) {
             let cached = cache.and_then(|c| std::fs::read_to_string(c).ok()).filter(|p| !p.trim().is_empty());
             if let Some(path) = cached {
                 // SAFETY: as above.
-                unsafe { std::env::set_var("PATH", path.trim()) };
+                unsafe { std::env::set_var("PATH", apply_flatpak_path_str(&path).trim()) };
             }
         }
     }
@@ -113,9 +116,10 @@ pub fn read_login_env_now() -> Result<Option<Vec<(OsString, OsString)>>, String>
         return Ok(None);
     }
     let shell = login_shell();
-    read_login_env(&shell, SERVER_READ_TIMEOUT)
-        .map(Some)
-        .ok_or_else(|| format!("could not read the environment of the login shell ({shell})"))
+    let mut env = read_login_env(&shell, SERVER_READ_TIMEOUT)
+        .ok_or_else(|| format!("could not read the environment of the login shell ({shell})"))?;
+    apply_flatpak_path_env(&mut env);
+    Ok(Some(env))
 }
 
 #[cfg(not(unix))]
@@ -125,7 +129,56 @@ pub fn read_login_env_now() -> Result<Option<Vec<(std::ffi::OsString, std::ffi::
 
 #[cfg(unix)]
 fn login_shell() -> String {
-    std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into())
+    select_login_shell(std::env::var("SHELL").ok().as_deref(), cfg!(target_os = "macos"), |p| {
+        std::path::Path::new(p).is_file()
+    })
+}
+
+#[cfg(unix)]
+fn select_login_shell(env_shell: Option<&str>, macos: bool, exists: impl Fn(&str) -> bool) -> String {
+    if let Some(shell) = env_shell.map(str::trim).filter(|s| !s.is_empty() && exists(s)) {
+        return shell.to_owned();
+    }
+    let fallbacks: &[&str] = if macos { &["/bin/zsh", "/bin/bash", "/bin/sh"] } else { &["/bin/bash", "/bin/sh"] };
+    fallbacks.iter().copied().find(|p| exists(p)).unwrap_or("/bin/sh").to_owned()
+}
+
+#[cfg(unix)]
+fn startup_path_str() -> String {
+    STARTUP_ENV
+        .get()
+        .and_then(|vars| vars.iter().find(|(k, _)| k == "PATH").map(|(_, v)| v.to_string_lossy().into_owned()))
+        .or_else(|| std::env::var("PATH").ok())
+        .unwrap_or_default()
+}
+
+#[cfg(unix)]
+fn apply_flatpak_path_str(path: &str) -> String {
+    if ide_core::platform::is_flatpak() { preserve_flatpak_path(path, &startup_path_str()) } else { path.to_owned() }
+}
+
+#[cfg(unix)]
+fn apply_flatpak_path_env(env: &mut [(OsString, OsString)]) {
+    if !ide_core::platform::is_flatpak() {
+        return;
+    }
+    let startup = startup_path_str();
+    if let Some((_, value)) = env.iter_mut().find(|(k, _)| k == "PATH") {
+        let updated = preserve_flatpak_path(&value.to_string_lossy(), &startup);
+        *value = OsString::from(updated);
+    }
+}
+
+#[cfg(unix)]
+fn preserve_flatpak_path(inherited: &str, startup: &str) -> String {
+    let mut entries: Vec<String> = inherited.trim().split(':').filter(|s| !s.is_empty()).map(str::to_owned).collect();
+    for entry in startup.split(':').filter(|s| !s.is_empty()) {
+        let keep = entry == "/app/bin" || entry.starts_with("/app/bin/") || entry.starts_with("/usr/lib/sdk/");
+        if keep && !entries.iter().any(|existing| existing == entry) {
+            entries.push(entry.to_owned());
+        }
+    }
+    entries.join(":")
 }
 
 #[cfg(unix)]
@@ -318,5 +371,22 @@ mod tests {
         let (shell, rc) = fake_shell(tmp.path());
         std::fs::write(&rc, "sleep 5\n").unwrap();
         assert!(read_login_env(&shell, Duration::from_millis(200)).is_none());
+    }
+
+    #[test]
+    fn select_login_shell_falls_back_when_host_shell_missing_in_sandbox() {
+        assert_eq!(select_login_shell(Some("/usr/bin/fish"), false, |p| p == "/bin/bash"), "/bin/bash");
+        assert_eq!(select_login_shell(Some("/bin/zsh"), false, |p| p == "/bin/zsh" || p == "/bin/bash"), "/bin/zsh");
+        assert_eq!(select_login_shell(None, false, |p| p == "/bin/sh"), "/bin/sh");
+        assert_eq!(select_login_shell(None, true, |p| p == "/bin/zsh" || p == "/bin/bash"), "/bin/zsh");
+    }
+
+    #[test]
+    fn preserve_flatpak_path_keeps_app_and_sdk_entries_without_duplicates() {
+        let merged = preserve_flatpak_path(
+            "/usr/local/bin:/usr/bin:/usr/lib/sdk/node22/bin",
+            "/app/bin:/usr/lib/sdk/node22/bin:/usr/lib/sdk/rust-stable/bin:/usr/bin",
+        );
+        assert_eq!(merged, "/usr/local/bin:/usr/bin:/usr/lib/sdk/node22/bin:/app/bin:/usr/lib/sdk/rust-stable/bin");
     }
 }

@@ -18,7 +18,11 @@ pub const OPEN_RECENT_ARG: &str = "--open-recent";
 pub fn set_app_id(app_id: &str) {
     #[cfg(windows)]
     imp::set_app_id(app_id);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    if ide_core::platform::is_flatpak() {
+        gtk::glib::set_prgname(Some(app_id));
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     let _ = app_id;
 }
 

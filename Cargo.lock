@@ -4377,6 +4377,7 @@ name = "ide-cli"
 version = "0.1.59"
 dependencies = [
  "dirs 6.0.0",
+ "ide-core",
  "serde",
  "serde_json",
  "tempfile",
@@ -4624,6 +4625,7 @@ dependencies = [
 name = "ide-host"
 version = "0.1.59"
 dependencies = [
+ "ashpd",
  "base64 0.22.1",
  "blake3",
  "bytes",
@@ -5118,12 +5120,15 @@ dependencies = [
 name = "ide-ssh"
 version = "0.1.59"
 dependencies = [
+ "ashpd",
+ "blake3",
  "dirs 6.0.0",
  "flate2",
  "ide-core",
  "keyring",
  "keyring-core",
  "parking_lot 0.12.5",
+ "ring",
  "russh",
  "russh-sftp",
  "rustls",
@@ -5264,6 +5269,7 @@ dependencies = [
 name = "ide-vfs"
 version = "0.1.59"
 dependencies = [
+ "ashpd",
  "chardetng",
  "dunce",
  "encoding_rs",
@@ -5281,6 +5287,7 @@ dependencies = [
  "specta",
  "tar",
  "tempfile",
+ "tokio",
  "tracing",
  "trash",
  "windows-sys 0.61.2",
@@ -7474,11 +7481,13 @@ dependencies = [
 name = "openidea"
 version = "0.1.59"
 dependencies = [
+ "ashpd",
  "base64 0.22.1",
  "blake3",
  "block2 0.6.2",
  "dirs 6.0.0",
  "dunce",
+ "futures",
  "gtk",
  "ide-agent",
  "ide-android",
@@ -7518,6 +7527,7 @@ dependencies = [
  "percent-encoding",
  "qrcode",
  "reqwest",
+ "rustix",
  "security-framework",
  "semver",
  "serde",

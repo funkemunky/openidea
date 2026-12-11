@@ -161,20 +161,78 @@ pub(crate) fn delete(path: &Path, use_trash: bool) -> IdeResult<()> {
         return Err(not_found(path));
     }
     if use_trash {
-        #[allow(unused_mut)]
-        let mut ctx = trash::TrashContext::default();
-        #[cfg(target_os = "macos")]
-        {
-            use trash::macos::{DeleteMethod, TrashContextExtMacos};
-            // No Finder scripting: no permission prompt, no sound.
-            ctx.set_delete_method(DeleteMethod::NsFileManager);
+        #[cfg(target_os = "linux")]
+        if ide_core::platform::is_flatpak() {
+            match trash_via_portal(path) {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    tracing::warn!("cannot move {} to trash via portal ({e}); deleting permanently", path.display())
+                }
+            }
         }
-        match ctx.delete(path) {
-            Ok(()) => return Ok(()),
-            Err(e) => tracing::warn!("cannot move {} to trash ({e}); deleting permanently", path.display()),
+        #[cfg(not(target_os = "linux"))]
+        let _ = ();
+        #[cfg(target_os = "linux")]
+        let skip_local_trash = ide_core::platform::is_flatpak();
+        #[cfg(not(target_os = "linux"))]
+        let skip_local_trash = false;
+        if !skip_local_trash {
+            #[allow(unused_mut)]
+            let mut ctx = trash::TrashContext::default();
+            #[cfg(target_os = "macos")]
+            {
+                use trash::macos::{DeleteMethod, TrashContextExtMacos};
+                // No Finder scripting: no permission prompt, no sound.
+                ctx.set_delete_method(DeleteMethod::NsFileManager);
+            }
+            match ctx.delete(path) {
+                Ok(()) => return Ok(()),
+                Err(e) => tracing::warn!("cannot move {} to trash ({e}); deleting permanently", path.display()),
+            }
         }
     }
     remove_permanently(path)
+}
+
+#[cfg(target_os = "linux")]
+fn block_on_portal<F, T>(future: F) -> T
+where
+    F: std::future::Future<Output = T> + Send,
+    T: Send,
+{
+    static RT: std::sync::LazyLock<tokio::runtime::Runtime> = std::sync::LazyLock::new(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("openidea-vfs-portal")
+            .enable_all()
+            .build()
+            .expect("vfs portal tokio runtime")
+    });
+    if tokio::runtime::Handle::try_current().is_ok() {
+        std::thread::scope(|s| s.spawn(|| RT.block_on(future)).join().expect("vfs portal thread"))
+    } else {
+        RT.block_on(future)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn open_for_trash(path: &Path) -> std::io::Result<std::os::fd::OwnedFd> {
+    use rustix::fs::{Mode, OFlags, open};
+    let meta = fs::symlink_metadata(path)?;
+    let path_flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    if meta.file_type().is_file() {
+        open(path, OFlags::RDWR | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty())
+            .or_else(|_| open(path, path_flags, Mode::empty()))
+            .map_err(std::io::Error::from)
+    } else {
+        open(path, path_flags, Mode::empty()).map_err(std::io::Error::from)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn trash_via_portal(path: &Path) -> Result<(), String> {
+    let fd = open_for_trash(path).map_err(|e| e.to_string())?;
+    block_on_portal(async move { ashpd::desktop::trash::trash_file(&fd).await }).map_err(|e| e.to_string())
 }
 
 pub(crate) fn copy(from: &Path, to: &Path) -> IdeResult<()> {
@@ -227,5 +285,35 @@ fn copy_symlink(from: &Path, to: &Path) -> IdeResult<()> {
     } else {
         fs::copy(from, to)?;
         Ok(())
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::open_for_trash;
+    use std::fs;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[test]
+    fn opens_regular_readonly_dir_and_symlink_for_trash_portal() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let regular = dir.path().join("regular.txt");
+        fs::write(&regular, "hello").unwrap();
+        assert!(open_for_trash(&regular).is_ok());
+
+        let readonly = dir.path().join("readonly.txt");
+        fs::write(&readonly, "locked").unwrap();
+        fs::set_permissions(&readonly, fs::Permissions::from_mode(0o444)).unwrap();
+        assert!(open_for_trash(&readonly).is_ok());
+        fs::set_permissions(&readonly, fs::Permissions::from_mode(0o644)).unwrap();
+
+        let folder = dir.path().join("folder");
+        fs::create_dir(&folder).unwrap();
+        assert!(open_for_trash(&folder).is_ok());
+
+        let link = dir.path().join("link");
+        symlink(&regular, &link).unwrap();
+        assert!(open_for_trash(&link).is_ok());
     }
 }

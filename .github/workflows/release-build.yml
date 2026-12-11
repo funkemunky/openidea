@@ -139,6 +139,14 @@ jobs:
           tagName: ${{ env.TAG }}
           args: --target ${{ matrix.target }}
           uploadUpdaterJson: false
+      - name: Upload Linux binary for Flatpak
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openidea-linux-${{ startsWith(matrix.target, 'x86_64') && 'x86_64' || 'aarch64' }}
+          path: target/${{ matrix.target }}/release/openidea
+          if-no-files-found: error
+          retention-days: 1
       # tauri-action notarizes the .app but not the DMG around it; notarize and
       # staple the DMG too, then replace the uploaded asset.
       - name: Notarize DMG
@@ -270,6 +278,58 @@ jobs:
             pnpm exec tauri signer sign "$asset"
           done
           gh release upload "$TAG" "$RUNNER_TEMP"/server/*.gz.sig --clobber
+
+  flatpak:
+    name: Flatpak (${{ matrix.arch }})
+    permissions:
+      contents: write
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-24.04
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ env.TAG }}", persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: openidea-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/bin
+      - name: Install Flatpak tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder appstream desktop-file-utils
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Install Flathub runtime
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive --arch="${{ matrix.arch }}" flathub org.gnome.Sdk//51
+      - name: Build and upload Flatpak bundle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          chmod +x "${{ runner.temp }}/bin/openidea"
+          version="${TAG#v}"
+          branch="stable"
+          if [[ "$TAG" == *-nightly.* ]]; then
+            branch="nightly"
+          fi
+          out="${{ runner.temp }}/OpenIDEA_${version}_${{ matrix.arch }}.flatpak"
+          bash packaging/flatpak/build-bundle.sh \
+            --binary "${{ runner.temp }}/bin/openidea" \
+            --arch "${{ matrix.arch }}" \
+            --version "$version" \
+            --branch "$branch" \
+            --out "$out"
+          sha256sum "$out" | awk -v name="$(basename "$out")" '{print $1 "  " name}' > "$out.sha256"
+          gh release upload "$TAG" "$out" "$out.sha256" --clobber
 
   # The updater manifest (latest.json), built once from the signed bundles every build uploaded.
   # Fails when a platform is missing, so a release never ships a manifest without it.

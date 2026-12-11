@@ -34,3 +34,9 @@ testing = ["keyring-core/sample"]
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "test-util"] }
 keyring-core = { workspace = true, features = ["sample"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd.workspace = true
+blake3.workspace = true
+ring = "0.17"
+tokio = { workspace = true, features = ["net"] }

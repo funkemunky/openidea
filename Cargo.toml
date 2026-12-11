@@ -128,6 +128,7 @@ uuid = { version = "1", features = ["v4"] }
 # OS credential stores
 keyring = "4.2"
 keyring-core = "1"
+ashpd = { version = "0.11", default-features = false, features = ["tokio"] }
 
 # proc macros
 heck = "0.5"

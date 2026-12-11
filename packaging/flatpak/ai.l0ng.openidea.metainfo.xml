@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>ai.l0ng.openidea</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>OpenIDEA</name>
+  <summary>An open-source IDE inspired by IntelliJ IDEA</summary>
+  <developer id="ai.l0ng">
+    <name>OpenIDEA contributors</name>
+  </developer>
+  <description>
+    <p>
+      OpenIDEA is an open-source desktop IDE with multi-language code intelligence,
+      integrated terminal, debugger, VCS tooling, database browser, and remote development.
+    </p>
+    <p>
+      The Flatpak package runs inside a strictly scoped sandbox and uses XDG Desktop
+      Portals for file selection, system file operations, notifications, secrets,
+      and background scheduler permissions.
+    </p>
+  </description>
+  <launchable type="desktop-id">ai.l0ng.openidea.desktop</launchable>
+  <url type="homepage">https://github.com/l0ng-ai/openidea</url>
+  <url type="bugtracker">https://github.com/l0ng-ai/openidea/issues</url>
+  <url type="vcs-browser">https://github.com/l0ng-ai/openidea</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#e9eaee</color>
+    <color type="primary" scheme_preference="dark">#1e1f22</color>
+  </branding>
+  <categories>
+    <category>Development</category>
+    <category>IDE</category>
+  </categories>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.1.59" date="2026-12-10" />
+  </releases>
+</component>

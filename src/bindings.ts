@@ -1049,6 +1049,14 @@ export const commands = {
 	fsRename: (from: string, to: string) => typedError<null, IdeError>(__TAURI_INVOKE("fs_rename", { from, to })),
 	/**  The existing file or directory a path written in `from` names (`href`, `url()`, a string literal). */
 	fsResolveReference: (from: IpcPath, value: string) => typedError<string | null, IdeError>(__TAURI_INVOKE("fs_resolve_reference", { from, value })),
+	/**
+	 *  Reveals `paths` in the system file manager.
+	 * 
+	 *  Inside Flatpak (and as a fallback on Linux sessions without `org.freedesktop.FileManager1`),
+	 *  passes an `O_PATH` file descriptor to `org.freedesktop.portal.OpenURI.OpenDirectory`
+	 *  instead of talking directly to `org.freedesktop.FileManager1`.
+	 */
+	fsRevealInFileManager: (paths: string[]) => typedError<null, IdeError>(__TAURI_INVOKE("fs_reveal_in_file_manager", { paths })),
 	/**  Whether both paths reach the same file, however they are spelled; fails when either is missing. */
 	fsSameFile: (a: string, b: string) => typedError<boolean, IdeError>(__TAURI_INVOKE("fs_same_file", { a, b })),
 	/**

@@ -19,6 +19,24 @@ pub fn windows_build_number() -> Option<u32> {
     None
 }
 
+/// Whether this process is running inside a Flatpak sandbox (`/.flatpak-info`).
+pub fn is_flatpak() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        static FLATPAK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *FLATPAK.get_or_init(|| is_flatpak_at(std::path::Path::new("/.flatpak-info")))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn is_flatpak_at(path: &std::path::Path) -> bool {
+    path.is_file()
+}
+
 /// A caption button of a frameless window's title bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -150,5 +168,17 @@ mod tests {
     #[test]
     fn default_layout_is_on_the_right() {
         assert_eq!(WindowButtonLayout::default(), layout(&[], &[Minimize, Maximize, Close]).unwrap());
+    }
+
+    #[test]
+    fn flatpak_detection_checks_for_a_regular_marker_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join(".flatpak-info");
+        assert!(!super::is_flatpak_at(&marker));
+        std::fs::create_dir(&marker).unwrap();
+        assert!(!super::is_flatpak_at(&marker));
+        std::fs::remove_dir(&marker).unwrap();
+        std::fs::write(&marker, "[Application]\nname=ai.l0ng.openidea\n").unwrap();
+        assert!(super::is_flatpak_at(&marker));
     }
 }

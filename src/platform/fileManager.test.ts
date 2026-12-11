@@ -98,6 +98,18 @@ describe("revealInFileManager", () => {
     expect(await revealInFileManager("/Users/me/Library/Logs/openidea.log", null)).toBe(true);
     expect(revealItemInDir).toHaveBeenCalledExactlyOnceWith("/Users/me/Library/Logs/openidea.log");
   });
+
+  it("routes Linux file manager reveals through fsRevealInFileManager instead of plugin-opener", async () => {
+    usePlatform.setState({ os: "linux" });
+    const reveal = vi.spyOn(commands, "fsRevealInFileManager").mockResolvedValue({ status: "ok", data: null });
+    try {
+      expect(await revealInFileManager("/home/me/app/a.ts")).toBe(true);
+      expect(reveal).toHaveBeenCalledExactlyOnceWith(["/home/me/app/a.ts"]);
+      expect(revealItemInDir).not.toHaveBeenCalled();
+    } finally {
+      reveal.mockRestore();
+    }
+  });
 });
 
 describe("openWithSystemApp", () => {

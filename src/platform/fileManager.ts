@@ -65,6 +65,10 @@ export async function revealInFileManager(
   if (!isTauri() || isWebMode() || !canRevealInFileManager(target)) return false;
   const list = (typeof paths === "string" ? [paths] : paths).map((path) => fileManagerPath(path, undefined, target));
   if (!list.length) return false;
+  if (usePlatform.getState().os === "linux") {
+    await call(commands.fsRevealInFileManager(list));
+    return true;
+  }
   const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
   await revealItemInDir(list.length === 1 ? list[0]! : [...list]);
   return true;

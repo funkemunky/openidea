@@ -645,11 +645,19 @@ pub(crate) fn update_endpoint_env() -> Option<String> {
     std::env::var("OPENIDEA_UPDATE_ENDPOINT").ok().filter(|s| !s.trim().is_empty())
 }
 
+fn updates_enabled(has_endpoints: bool, has_env_override: bool, is_flatpak: bool) -> bool {
+    has_env_override || (!is_flatpak && has_endpoints)
+}
+
 /// Whether an update endpoint is configured: `plugins.updater.endpoints` in
 /// tauri.conf.json, or the `OPENIDEA_UPDATE_ENDPOINT` environment variable. Empty by
-/// default, and "Check for Updates…" is hidden then.
+/// default (or inside Flatpak unless overridden), and "Check for Updates…" is hidden then.
 pub fn updates_configured<R: tauri::Runtime>(app: &AppHandle<R>) -> bool {
-    !config_endpoints(app).is_empty() || update_endpoint_env().is_some()
+    updates_enabled(
+        !config_endpoints(app).is_empty(),
+        update_endpoint_env().is_some(),
+        ide_core::platform::is_flatpak(),
+    )
 }
 
 const CNB_ENDPOINT: &str = "https://cnb.cool/l0ng-ai/openidea/-/releases/latest/download/latest.json";
@@ -1156,6 +1164,15 @@ mod tests {
         assert!(InstallingGuard::acquire().is_none());
         drop(first);
         assert!(InstallingGuard::acquire().is_some());
+    }
+
+    #[test]
+    fn flatpak_disables_in_app_updates_unless_env_overridden() {
+        assert!(updates_enabled(true, false, false));
+        assert!(!updates_enabled(true, false, true));
+        assert!(updates_enabled(true, true, true));
+        assert!(updates_enabled(false, true, true));
+        assert!(!updates_enabled(false, false, false));
     }
 }
 

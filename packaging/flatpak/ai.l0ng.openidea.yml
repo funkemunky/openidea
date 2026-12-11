@@ -1,0 +1,53 @@
+id: ai.l0ng.openidea
+runtime: org.gnome.Sdk
+runtime-version: "51"
+sdk: org.gnome.Sdk
+command: openidea-wrapper
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  - --share=network
+  - --socket=pulseaudio
+  - --socket=ssh-auth
+  - --allow=devel
+  - --env=GTK_USE_PORTAL=1
+modules:
+  - name: openidea
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 openidea /app/bin/openidea
+      - install -Dm755 openidea-wrapper.sh /app/bin/openidea-wrapper
+      - install -Dm644 ai.l0ng.openidea.desktop /app/share/applications/ai.l0ng.openidea.desktop
+      - install -Dm644 ai.l0ng.openidea.metainfo.xml /app/share/metainfo/ai.l0ng.openidea.metainfo.xml
+      - install -Dm644 ai.l0ng.openidea.svg /app/share/icons/hicolor/scalable/apps/ai.l0ng.openidea.svg
+      - install -Dm644 icon-32.png /app/share/icons/hicolor/32x32/apps/ai.l0ng.openidea.png
+      - install -Dm644 icon-128.png /app/share/icons/hicolor/128x128/apps/ai.l0ng.openidea.png
+      - install -Dm644 icon-256.png /app/share/icons/hicolor/256x256/apps/ai.l0ng.openidea.png
+      - install -Dm644 icon-512.png /app/share/icons/hicolor/512x512/apps/ai.l0ng.openidea.png
+      - install -Dm644 LICENSE /app/share/licenses/ai.l0ng.openidea/LICENSE
+      - install -Dm644 NOTICE /app/share/licenses/ai.l0ng.openidea/NOTICE
+    sources:
+      - type: file
+        path: openidea
+      - type: file
+        path: openidea-wrapper.sh
+      - type: file
+        path: ai.l0ng.openidea.desktop
+      - type: file
+        path: ai.l0ng.openidea.metainfo.xml
+      - type: file
+        path: ai.l0ng.openidea.svg
+      - type: file
+        path: icon-32.png
+      - type: file
+        path: icon-128.png
+      - type: file
+        path: icon-256.png
+      - type: file
+        path: icon-512.png
+      - type: file
+        path: LICENSE
+      - type: file
+        path: NOTICE

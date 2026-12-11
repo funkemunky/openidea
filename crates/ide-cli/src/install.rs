@@ -261,7 +261,17 @@ fn user_bin() -> io::Result<PathBuf> {
     .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no user directory for the openidea command"))
 }
 
+fn flatpak_unsupported() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        "OpenIDEA is running as a Flatpak. Run it from a terminal with: flatpak run --file-forwarding ai.l0ng.openidea --cli",
+    )
+}
+
 pub fn install_current() -> io::Result<Installation> {
+    if ide_core::platform::is_flatpak() {
+        return Err(flatpak_unsupported());
+    }
     let exe = std::env::current_exe()?;
     if cfg!(target_os = "macos") {
         let launcher = bundled_launcher(&exe).ok_or_else(|| {
@@ -287,6 +297,9 @@ pub fn install_current() -> io::Result<Installation> {
 }
 
 pub fn uninstall_current() -> io::Result<Vec<PathBuf>> {
+    if ide_core::platform::is_flatpak() {
+        return Err(flatpak_unsupported());
+    }
     if cfg!(target_os = "macos") {
         let links = installed(&link_dirs(dirs::home_dir().as_deref()));
         uninstall(&links)?;
@@ -472,5 +485,12 @@ mod tests {
     fn quoting() {
         assert_eq!(quote(Path::new("/a b/it's")), r"'/a b/it'\''s'");
         assert_eq!(applescript_escape(r#"ln "a\b""#), r#"ln \"a\\b\""#);
+    }
+
+    #[test]
+    fn flatpak_cli_install_guard_mentions_flatpak_run() {
+        let err = flatpak_unsupported();
+        assert_eq!(err.kind(), io::ErrorKind::Unsupported);
+        assert!(err.to_string().contains("flatpak run --file-forwarding ai.l0ng.openidea --cli"));
     }
 }

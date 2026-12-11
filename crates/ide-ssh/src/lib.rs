@@ -8,6 +8,8 @@ pub mod filesystem;
 pub mod ftp;
 pub mod git_creds;
 pub mod manager;
+#[cfg(target_os = "linux")]
+mod portal_vault;
 pub mod secrets;
 pub mod session;
 pub mod sftp;

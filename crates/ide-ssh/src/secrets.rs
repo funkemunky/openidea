@@ -58,6 +58,10 @@ impl Vault for DefaultStore {
         if keyring_core::get_default_store().is_some() {
             return true;
         }
+        #[cfg(target_os = "linux")]
+        if ide_core::platform::is_flatpak() {
+            return crate::portal_vault::PortalVault::global().available();
+        }
         static WARNED: std::sync::Once = std::sync::Once::new();
         match keyring::Entry::store_status() {
             Ok(()) => true,
@@ -69,14 +73,26 @@ impl Vault for DefaultStore {
     }
 
     fn get(&self, service: &str, key: &str) -> StoreResult<String> {
+        #[cfg(target_os = "linux")]
+        if keyring_core::get_default_store().is_none() && ide_core::platform::is_flatpak() {
+            return crate::portal_vault::PortalVault::global().get(service, key);
+        }
         self.entry(service, key)?.get_password()
     }
 
     fn set(&self, service: &str, key: &str, secret: &str) -> StoreResult<()> {
+        #[cfg(target_os = "linux")]
+        if keyring_core::get_default_store().is_none() && ide_core::platform::is_flatpak() {
+            return crate::portal_vault::PortalVault::global().set(service, key, secret);
+        }
         self.entry(service, key)?.set_password(secret)
     }
 
     fn delete(&self, service: &str, key: &str) -> StoreResult<()> {
+        #[cfg(target_os = "linux")]
+        if keyring_core::get_default_store().is_none() && ide_core::platform::is_flatpak() {
+            return crate::portal_vault::PortalVault::global().delete(service, key);
+        }
         self.entry(service, key)?.delete_credential()
     }
 }

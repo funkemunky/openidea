@@ -14,6 +14,7 @@ use std::sync::Arc;
 pub const SERVICE_LABEL: &str = "ai.l0ng.openidea.scheduler";
 pub const SYSTEMD_UNIT_NAME: &str = "openidea-scheduler.service";
 const WINDOWS_SCRIPT_NAME: &str = "openidea-scheduler.cmd";
+const FLATPAK_PORTAL_STATE_NAME: &str = "background-portal.json";
 const OVERRIDE_ENV: &str = "OPENIDEA_BOOT_SERVICE_DIR";
 const DISABLE_OS_CALLS_ENV: &str = "OPENIDEA_DISABLE_OS_SERVICE_CALLS";
 
@@ -21,6 +22,7 @@ const DISABLE_OS_CALLS_ENV: &str = "OPENIDEA_DISABLE_OS_SERVICE_CALLS";
 pub enum ServicePlatform {
     Macos,
     Linux,
+    Flatpak,
     Windows,
     Other,
 }
@@ -30,7 +32,7 @@ impl ServicePlatform {
         if cfg!(target_os = "macos") {
             Self::Macos
         } else if cfg!(target_os = "linux") {
-            Self::Linux
+            if ide_core::platform::is_flatpak() { Self::Flatpak } else { Self::Linux }
         } else if cfg!(target_os = "windows") {
             Self::Windows
         } else {
@@ -40,6 +42,7 @@ impl ServicePlatform {
 }
 
 pub type CommandRunner = Arc<dyn Fn(&str, &[&str]) -> std::io::Result<(i32, String, String)> + Send + Sync>;
+pub type BackgroundPortalRunner = Arc<dyn Fn(bool, &[&str]) -> IdeResult<bool> + Send + Sync>;
 
 #[derive(Default)]
 pub struct BootServiceManager {
@@ -48,6 +51,7 @@ pub struct BootServiceManager {
     executable_override: RwLock<Option<PathBuf>>,
     platform_override: RwLock<Option<ServicePlatform>>,
     command_runner: RwLock<Option<CommandRunner>>,
+    background_portal_runner: RwLock<Option<BackgroundPortalRunner>>,
     last_error: Mutex<Option<String>>,
 }
 
@@ -86,6 +90,7 @@ impl BootServiceManager {
             executable_override: RwLock::new(None),
             platform_override: RwLock::new(None),
             command_runner: RwLock::new(None),
+            background_portal_runner: RwLock::new(None),
             last_error: Mutex::new(None),
         }
     }
@@ -103,6 +108,11 @@ impl BootServiceManager {
         *self.command_runner.write() = runner;
     }
 
+    pub fn set_background_portal_runner_for_test(&self, runner: Option<BackgroundPortalRunner>) {
+        *self.platform_override.write() = runner.as_ref().map(|_| ServicePlatform::Flatpak);
+        *self.background_portal_runner.write() = runner;
+    }
+
     fn effective_platform(&self) -> ServicePlatform {
         self.platform_override.read().unwrap_or_else(ServicePlatform::host)
     }
@@ -115,7 +125,7 @@ impl BootServiceManager {
     }
 
     fn uses_os_commands(&self) -> bool {
-        if self.command_runner.read().is_some() {
+        if self.command_runner.read().is_some() || self.background_portal_runner.read().is_some() {
             return true;
         }
         self.effective_override_dir().is_none() && std::env::var_os(DISABLE_OS_CALLS_ENV).is_none_or(|v| v != "1")
@@ -150,12 +160,13 @@ impl BootServiceManager {
     }
 
     pub fn service_kind_for(platform: ServicePlatform, remote: bool) -> &'static str {
-        if remote && platform == ServicePlatform::Linux {
+        if remote && matches!(platform, ServicePlatform::Linux | ServicePlatform::Flatpak) {
             "systemdUser"
         } else {
             match platform {
                 ServicePlatform::Macos => "launchAgent",
                 ServicePlatform::Linux => "systemdUser",
+                ServicePlatform::Flatpak => "backgroundPortal",
                 ServicePlatform::Windows => "windowsStartup",
                 ServicePlatform::Other => "backgroundHost",
             }
@@ -166,13 +177,51 @@ impl BootServiceManager {
         Self::service_kind_for(ServicePlatform::host(), remote)
     }
 
+    fn flatpak_state_path(&self, home_dir: Option<&Path>) -> Option<PathBuf> {
+        if let Some(dir) = self.effective_override_dir() {
+            return Some(dir.join(FLATPAK_PORTAL_STATE_NAME));
+        }
+        if let Some(config_dir) = dirs::config_dir() {
+            return Some(config_dir.join("ai.l0ng.openidea").join(FLATPAK_PORTAL_STATE_NAME));
+        }
+        home_dir.map(|home| home.join(".config").join("ai.l0ng.openidea").join(FLATPAK_PORTAL_STATE_NAME))
+    }
+
+    fn read_flatpak_registered(&self, home_dir: Option<&Path>) -> bool {
+        let Some(path) = self.flatpak_state_path(home_dir) else {
+            return false;
+        };
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return false;
+        };
+        serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|v| v.get("registered")?.as_bool())
+            .unwrap_or(false)
+    }
+
+    fn request_background_portal(&self, enable: bool, command: &[&str]) -> IdeResult<bool> {
+        if let Some(runner) = self.background_portal_runner.read().clone() {
+            return runner(enable, command);
+        }
+        if !self.uses_os_commands() {
+            return Ok(enable);
+        }
+        request_background_portal_impl(enable, command)
+    }
+
     pub fn service_file_path(&self, home_dir: Option<&Path>) -> Option<PathBuf> {
         let platform = self.effective_platform();
+        if platform == ServicePlatform::Flatpak {
+            return None;
+        }
         if let Some(dir) = self.effective_override_dir() {
             let filename = match platform {
                 ServicePlatform::Macos => format!("{SERVICE_LABEL}.plist"),
                 ServicePlatform::Windows => WINDOWS_SCRIPT_NAME.to_owned(),
-                ServicePlatform::Linux | ServicePlatform::Other => SYSTEMD_UNIT_NAME.to_owned(),
+                ServicePlatform::Linux | ServicePlatform::Flatpak | ServicePlatform::Other => {
+                    SYSTEMD_UNIT_NAME.to_owned()
+                }
             };
             return Some(dir.join(filename));
         }
@@ -182,6 +231,7 @@ impl BootServiceManager {
                 Some(home.join("Library").join("LaunchAgents").join(format!("{SERVICE_LABEL}.plist")))
             }
             ServicePlatform::Linux => Some(home.join(".config").join("systemd").join("user").join(SYSTEMD_UNIT_NAME)),
+            ServicePlatform::Flatpak => None,
             ServicePlatform::Windows => {
                 let appdata = std::env::var_os("APPDATA")
                     .map(PathBuf::from)
@@ -271,7 +321,9 @@ impl BootServiceManager {
                     (false, false) => OsServicePresence::Absent,
                 })
             }
-            ServicePlatform::Windows | ServicePlatform::Other => Ok(OsServicePresence::Absent),
+            ServicePlatform::Flatpak | ServicePlatform::Windows | ServicePlatform::Other => {
+                Ok(OsServicePresence::Absent)
+            }
         }
     }
 
@@ -287,12 +339,21 @@ impl BootServiceManager {
                 self.query_os_presence(platform).is_ok_and(OsServicePresence::is_registered)
             }
             ServicePlatform::Windows => std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0),
-            ServicePlatform::Other => false,
+            ServicePlatform::Flatpak | ServicePlatform::Other => false,
         }
     }
 
     pub fn status(&self, home_dir: Option<&Path>, remote: bool) -> BootServiceState {
         let platform = self.effective_platform();
+        if platform == ServicePlatform::Flatpak {
+            return BootServiceState {
+                kind: Self::service_kind_for(platform, remote).to_owned(),
+                registered: self.read_flatpak_registered(home_dir),
+                path: None,
+                error: self.last_error.lock().clone(),
+                linux_linger_enabled: None,
+            };
+        }
         let path = self.service_file_path(home_dir);
         let registered = path.as_ref().is_some_and(|p| self.is_os_registered(platform, p));
         let linux_linger_enabled = if platform == ServicePlatform::Linux { Some(check_linux_linger()) } else { None };
@@ -319,6 +380,42 @@ impl BootServiceManager {
         result
     }
 
+    fn sync_flatpak_locked(&self, home_dir: Option<&Path>, should_register: bool) -> IdeResult<BootServiceState> {
+        let Some(state_path) = self.flatpak_state_path(home_dir) else {
+            return Ok(self.status(home_dir, false));
+        };
+        let already_registered = self.read_flatpak_registered(home_dir);
+        let cmd = ["openidea-wrapper", "--scheduler"];
+        if should_register {
+            if !already_registered {
+                let granted = self.request_background_portal(true, &cmd)?;
+                if !granted {
+                    return Err(IdeError::unavailable("background autostart was denied by the desktop portal"));
+                }
+                if let Some(parent) = state_path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                ide_vfs::write_atomic(&state_path, br#"{"registered":true}"#)?;
+            }
+        } else if already_registered {
+            let _ = self.request_background_portal(false, &cmd)?;
+            if state_path.exists() {
+                match std::fs::remove_file(&state_path) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
+        }
+        Ok(BootServiceState {
+            kind: Self::service_kind_for(ServicePlatform::Flatpak, false).to_owned(),
+            registered: self.read_flatpak_registered(home_dir),
+            path: None,
+            error: None,
+            linux_linger_enabled: None,
+        })
+    }
+
     fn sync_locked(
         &self,
         home_dir: Option<&Path>,
@@ -326,6 +423,9 @@ impl BootServiceManager {
         should_register: bool,
     ) -> IdeResult<BootServiceState> {
         let platform = self.effective_platform();
+        if platform == ServicePlatform::Flatpak {
+            return self.sync_flatpak_locked(home_dir, should_register);
+        }
         let Some(target) = self.service_file_path(home_dir) else {
             return Ok(self.status(home_dir, false));
         };
@@ -393,7 +493,7 @@ impl BootServiceManager {
                 self.run_checked("systemctl", &["--user", "enable", SYSTEMD_UNIT_NAME])?;
                 Ok(())
             }
-            ServicePlatform::Windows | ServicePlatform::Other => Ok(()),
+            ServicePlatform::Flatpak | ServicePlatform::Windows | ServicePlatform::Other => Ok(()),
         }
     }
 
@@ -427,9 +527,45 @@ impl BootServiceManager {
                 self.run_checked("systemctl", &["--user", "daemon-reload"])?;
                 Ok(())
             }
-            ServicePlatform::Windows | ServicePlatform::Other => Ok(()),
+            ServicePlatform::Flatpak | ServicePlatform::Windows | ServicePlatform::Other => Ok(()),
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn request_background_portal_impl(enable: bool, command: &[&str]) -> IdeResult<bool> {
+    static RT: std::sync::LazyLock<tokio::runtime::Runtime> = std::sync::LazyLock::new(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("openidea-background-portal")
+            .enable_all()
+            .build()
+            .expect("background portal tokio runtime")
+    });
+    let cmd: Vec<String> = command.iter().map(|s| (*s).to_owned()).collect();
+    let run = async move {
+        let response = ashpd::desktop::background::Background::request()
+            .reason("Run scheduled OpenIDEA automations in the background")
+            .auto_start(enable)
+            .command(cmd)
+            .dbus_activatable(false)
+            .send()
+            .await
+            .map_err(|e| IdeError::unavailable(format!("background portal request failed: {e}")))?
+            .response()
+            .map_err(|e| IdeError::unavailable(format!("background portal response failed: {e}")))?;
+        Ok(if enable { response.auto_start() && response.run_in_background() } else { false })
+    };
+    if tokio::runtime::Handle::try_current().is_ok() {
+        std::thread::scope(|s| s.spawn(|| RT.block_on(run)).join().expect("background portal thread"))
+    } else {
+        RT.block_on(run)
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn request_background_portal_impl(_enable: bool, _command: &[&str]) -> IdeResult<bool> {
+    Err(IdeError::unavailable("background portal is only available on Linux"))
 }
 
 pub fn render_service_file(exe: &Path, base_dir: &Path) -> IdeResult<String> {
@@ -440,7 +576,9 @@ pub fn render_service_file_for(platform: ServicePlatform, exe: &Path, base_dir: 
     match platform {
         ServicePlatform::Macos => render_macos_plist(exe, base_dir),
         ServicePlatform::Windows => render_windows_cmd(exe, base_dir),
-        ServicePlatform::Linux | ServicePlatform::Other => render_systemd_unit(exe, base_dir),
+        ServicePlatform::Linux | ServicePlatform::Flatpak | ServicePlatform::Other => {
+            render_systemd_unit(exe, base_dir)
+        }
     }
 }
 
@@ -771,5 +909,53 @@ mod tests {
         mgr.sync(Some(home), &data, false).unwrap();
         assert!(!macos_loaded.load(Ordering::Acquire));
         assert!(!plist_path.exists());
+    }
+
+    #[test]
+    fn flatpak_uses_background_portal_state_and_tracks_denial_idempotency_and_unregister() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mgr = BootServiceManager::with_override_dir(Some(tmp.path().join("portal-state")));
+        let allow_portal = Arc::new(AtomicBool::new(false));
+        let portal_calls = Arc::new(AtomicUsize::new(0));
+
+        let allow_c = allow_portal.clone();
+        let calls_c = portal_calls.clone();
+        mgr.set_background_portal_runner_for_test(Some(Arc::new(move |enable, cmd| {
+            calls_c.fetch_add(1, Ordering::AcqRel);
+            assert_eq!(cmd, ["openidea-wrapper", "--scheduler"]);
+            Ok(enable && allow_c.load(Ordering::Acquire))
+        })));
+
+        let home = tmp.path();
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+
+        // 1. Portal denial returns an error and leaves status unregistered.
+        assert!(mgr.sync(Some(home), &data, true).is_err());
+        let st_denied = mgr.status(Some(home), false);
+        assert_eq!(st_denied.kind, "backgroundPortal");
+        assert!(!st_denied.registered);
+        assert!(st_denied.path.is_none());
+        assert!(st_denied.linux_linger_enabled.is_none());
+        assert_eq!(portal_calls.load(Ordering::Acquire), 1);
+
+        // 2. Granting portal marks registered and persists state without re-prompting on sync.
+        allow_portal.store(true, Ordering::Release);
+        let st_on = mgr.sync(Some(home), &data, true).unwrap();
+        assert_eq!(st_on.kind, "backgroundPortal");
+        assert!(st_on.registered);
+        assert!(st_on.path.is_none());
+        assert!(st_on.linux_linger_enabled.is_none());
+        assert_eq!(portal_calls.load(Ordering::Acquire), 2);
+
+        let st_idempotent = mgr.sync(Some(home), &data, true).unwrap();
+        assert!(st_idempotent.registered);
+        assert_eq!(portal_calls.load(Ordering::Acquire), 2, "already-registered sync must not call portal again");
+
+        // 3. Unregister invokes portal(false) and clears the persisted state.
+        let st_off = mgr.sync(Some(home), &data, false).unwrap();
+        assert!(!st_off.registered);
+        assert_eq!(portal_calls.load(Ordering::Acquire), 3);
+        assert!(!mgr.status(Some(home), false).registered);
     }
 }

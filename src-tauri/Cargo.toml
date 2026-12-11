@@ -93,6 +93,9 @@ objc2-web-kit = { version = "0.3", default-features = false, features = ["std", 
 gtk = "0.19"
 # WebKit settings of the web views (linux_webkit.rs).
 webkit2gtk = "3"
+ashpd.workspace = true
+futures.workspace = true
+rustix = { version = "1.1", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"

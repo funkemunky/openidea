@@ -32,6 +32,11 @@ pub struct GtkPickOptions {
     pub filters: Vec<GtkFilter>,
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn needs_gtk(is_flatpak: bool, portal: bool, zenity: bool) -> bool {
+    !is_flatpak && !portal && !zenity
+}
+
 /// True when the plugin's dialogs can't be shown here: Linux with no portal service on the session
 /// bus (running or activatable) and no `zenity`. Every window picks files (the welcome
 /// window opens projects with it), so no trust check.
@@ -41,7 +46,10 @@ pub struct GtkPickOptions {
 pub async fn file_dialog_needs_gtk() -> bool {
     #[cfg(target_os = "linux")]
     {
-        tauri::async_runtime::spawn_blocking(|| !linux::portal_reachable() && !linux::zenity_installed())
+        if ide_core::platform::is_flatpak() {
+            return false;
+        }
+        tauri::async_runtime::spawn_blocking(|| needs_gtk(false, linux::portal_reachable(), linux::zenity_installed()))
             .await
             .unwrap_or(false)
     }
@@ -224,6 +232,15 @@ mod tests {
         });
         let picked = linux::pick(None, &options).expect("the chooser returned the accepted folder");
         assert_eq!(picked, vec![dir]);
+    }
+
+    #[test]
+    fn flatpak_never_falls_back_to_gtk_file_chooser() {
+        assert!(!needs_gtk(true, false, false));
+        assert!(!needs_gtk(true, true, true));
+        assert!(needs_gtk(false, false, false));
+        assert!(!needs_gtk(false, true, false));
+        assert!(!needs_gtk(false, false, true));
     }
 }
 
