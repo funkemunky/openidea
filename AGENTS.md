@@ -1,9 +1,44 @@
 # OpenIDEA — contributor guide
 
-Rust + Tauri 2 desktop IDE with full-featured, multi-language code intelligence.
+Rust + Tauri 2 desktop Git manager.
 Visual style: rounded content islands on a grey frame, low-contrast greys, one cool accent;
 Islands Light is the default theme. `src/styles/tokens.css` is the source of truth for colours
 and metrics; `DESIGN.md` and `PRODUCT.md` describe the design system and who the product is for.
+
+## Git-only conversion handoff (2026-12-12)
+
+- The Git-only conversion is committed as `48a161db6` (`Implement git only manager`).
+  The app keeps repository open/clone, Git status, diff and merge, staging, commits, history,
+  branches, remotes, stashes, worktrees and GitHub authentication. Git log bookmarks initialize
+  per repository and preserve saved bookmark metadata.
+- Project trust prompts and gates were removed, including gates on Git signing, LFS and
+  submodules. Repositories previously marked untrusted open normally. Restricted execution
+  controls for safe Git diff reads remain independently in place.
+- The language servers, debugger, run configurations, plugin system, remote development and
+  other IDE features were removed. Some `ide-*` names and editor components remain because
+  Git diff/merge, authentication or shared infrastructure uses them. Do not infer that a
+  remaining crate name means its old IDE feature is available.
+- **The older layout, command and PR-evidence descriptions below predate the conversion.**
+  In particular, references to `languages/`, `wit/`, `plugins/`, `java/`, `openidea-server`,
+  remote dogfood, language smoke, run/debug smoke and Java eval commands are historical and
+  may point to removed files or scripts. Consult `Cargo.toml`, `package.json`, `README.md`
+  and the current source before using those descriptions. The general contributor rules,
+  design guidance and generated-bindings rule still apply.
+- Verification from the conversion: final `pnpm build`, `pnpm lint`, `pnpm format:check`,
+  `pnpm knip`, `cargo fmt --all --check` and strict workspace Clippy passed. Host integration
+  passed 57 tests; Git backend library passed 124; GitHub CLI tools passed 91 with one ignored.
+  A native isolated repository opened without a trust prompt; diff views were checked in light
+  and dark at a narrow size, and staging and committing produced a clean working tree.
+- The full browser run passed 396 of 397 cases; the remaining test expected the removed
+  “Jump to Source” action and passed after its assertion was corrected. The full frontend unit
+  run passed 8,569 tests, with stale catalog entries subsequently removed and the catalog checks
+  passing. Neither full suite was rerun after later targeted cleanup; focused tests, typechecks
+  and the final build passed. Rerun the full suites when fresh final-branch evidence is needed.
+- An isolated persistent Local History performance test remains failing on this machine:
+  watcher and durable batches measured about 6.66s and 6.52s, while the test expects the watcher
+  batch to take less than half as long. Persistent history recording is inert in the app, but
+  related file-deletion undo is retained. Do not weaken the assertion without investigating.
+  A large-tree watcher test initially failed under load and passed when rerun on a quiet system.
 
 ## Layout
 
