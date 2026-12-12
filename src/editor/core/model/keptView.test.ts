@@ -6,15 +6,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { diagnosticCount } from "@codemirror/lint";
 import type { EditorView } from "@codemirror/view";
-import { getCM, Vim } from "@replit/codemirror-vim";
 import type { Diagnostic } from "@/bindings";
 import { registerEditorContribution, type EditorDocContext } from "@/editor/api";
 import * as lsp from "@/editor/lsp/lsp";
 import { diagnosticsExtension, setFileDiagnostics } from "@/editor/lsp/diagnostics";
-import { formatDocument } from "@/editor/lsp/format";
-import { vimExtension } from "@/features/vim/engine";
-import { breakpointGutter } from "@/features/debugger/editor/breakpointGutter";
-import { breakpointsOf, loadBreakpoints, toggleBreakpoint } from "@/features/debugger/breakpoints/store";
 import { createMemoryBackend } from "../backend";
 import { _resetLanguages } from "../cm/languages";
 import { DocumentManager, useDocMeta } from "./document";
@@ -103,21 +98,6 @@ describe("a hidden tab's kept view", () => {
     expect(view.viewport).toEqual({ from: before.from, to: before.to + 2 });
   });
 
-  it("rejects a format result that arrives after a hidden reload, as the view sees the reload", async () => {
-    let answer: (edits: unknown) => void = () => {};
-    vi.spyOn(lsp, "lspRequest").mockImplementation(() => new Promise((resolve) => (answer = resolve)));
-    const { model, slot, reload } = await open("/p/a.py", "x=1\n", (ctx) => lsp.lspDoc.of(ctx));
-    const view = slot.mount(document.body);
-    const formatting = formatDocument(view, { explicit: false });
-    await settle();
-    slot.unmount();
-    reload("y = 2\nz = 3\n");
-    answer([{ range: { start: { line: 0, col: 0 }, end: { line: 0, col: 3 } }, newText: "x = 1" }]);
-    expect(await formatting).toMatchObject({ applied: false });
-    expect(model.sync.localText.toString()).toBe("y = 2\nz = 3\n");
-    expect(slot.currentState().doc.toString()).toBe("y = 2\nz = 3\n");
-  });
-
   it("keeps diagnostics cleared while hidden cleared when shown again", async () => {
     const path = "/p/diag.py";
     const item: Diagnostic = {
@@ -139,31 +119,6 @@ describe("a hidden tab's kept view", () => {
     const shown = slot.mount(document.body);
     await settle();
     expect(diagnosticCount(shown.state)).toBe(0);
-  });
-
-  it("keeps Vim's insert mode across a hidden reload", async () => {
-    const { slot, reload } = await open("/p/a.txt", "one\ntwo\n", (ctx) => vimExtension(ctx));
-    const view = slot.mount(document.body);
-    const cm = getCM(view)!;
-    Vim.handleKey(cm as never, "i", "user");
-    expect(cm.state.vim?.insertMode).toBe(true);
-    slot.unmount();
-    reload("one\ntwo\nthree\n");
-    const shown = slot.mount(document.body);
-    expect(getCM(shown)?.state.vim?.insertMode).toBe(true);
-  });
-
-  it("moves breakpoints with edits made while the tab is hidden", async () => {
-    localStorage.clear();
-    loadBreakpoints("/p");
-    const path = "/p/bp.py";
-    const { backend, model, slot } = await open(path, "a\nb\nc\n", (ctx) => breakpointGutter(ctx));
-    slot.mount(document.body);
-    toggleBreakpoint(path, 2);
-    await settle();
-    slot.unmount();
-    backend.patch(model.doc, [{ from: 0, to: 0, insert: "new\nnew\n" }]);
-    expect(breakpointsOf(path).map((b) => b.line)).toEqual([4]);
   });
 
   it("shows the same view again at its scroll offset", async () => {

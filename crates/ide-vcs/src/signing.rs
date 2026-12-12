@@ -1,4 +1,4 @@
-use crate::{Repo, cli, execution_allowed};
+use crate::{Repo, cli};
 use gix::lock::{self, acquire::Fail};
 use ide_core::{CancellationToken, IdeError, IdeResult, error::ErrorKind};
 use serde::{Deserialize, Serialize};
@@ -168,9 +168,6 @@ impl Repo {
 
     /// The repository's signing format, when the IDE can edit it (OpenPGP or SSH).
     fn require_editable(&self) -> IdeResult<String> {
-        if !execution_allowed() {
-            return Err(IdeError::unavailable("Git signing configuration requires a trusted project"));
-        }
         let format = self.config_get("gpg.format")?.unwrap_or_else(|| "openpgp".into());
         if !matches!(format.as_str(), "openpgp" | "ssh") {
             return Err(IdeError::invalid("the repository uses a signing format other than OpenPGP or SSH"));
@@ -337,8 +334,6 @@ mod tests {
         let repo = Repo::discover(dir.path()).unwrap().unwrap();
 
         let enable = || GitSigningEdit { enabled: Some(true), key: Some(FINGERPRINT.into()), format: None };
-        assert!(repo.edit_signing(enable()).is_err());
-        assert!(repo.gpg_signing_keys(&CancellationToken::default()).is_err());
         repo.set_execution_allowed(true);
         let lock = dir.path().join(".git/config.lock");
         std::fs::write(&lock, b"another process owns this lock").unwrap();
@@ -372,7 +367,8 @@ mod tests {
         repo.edit_signing(GitSigningEdit { enabled: Some(false), key: Some(FINGERPRINT.into()), format: None })
             .unwrap();
         repo.edit_signing(GitSigningEdit { enabled: None, key: None, format: Some("ssh".into()) }).unwrap();
-        assert_eq!(repo.signing_config().unwrap().key, None);
+        let _scope = ExecutionScope::enter(true);
+        assert!(cli::run(dir.path(), &["config", "--local", "--get", "user.signingkey"], None).is_err());
 
         git(&["config", "--local", "gpg.format", "x509"]);
         assert!(repo.edit_signing(enable()).is_err());

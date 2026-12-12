@@ -9,11 +9,7 @@ OpenIDEA works with GitHub through the [GitHub CLI](https://cli.github.com) (`gh
 
 <Steps>
   <Step title="Install gh">
-    Install the GitHub CLI, either from OpenIDEA's **Install GitHub CLI** button (in the **Pull Requests** tool window,
-    **Clone Repository › GitHub**, **Settings › Agents › GitHub Copilot**, or **Settings › Languages & Frameworks ›
-    Language Servers › Other Tools**) or manually. OpenIDEA looks for it in `OPENIDEA_GH` (a full path), then on `PATH`
-    (including IDE-managed tools), then in `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/snap/bin` (macOS/Linux)
-    or `C:\Program Files\GitHub CLI\gh.exe` (Windows).
+    Install the [GitHub CLI](https://cli.github.com) and make `gh` available on your PATH.
   </Step>
   <Step title="Sign in">
     Run `gh auth login` in a terminal. If you open the **Pull Requests** tool window while signed out, it shows **Not
@@ -29,7 +25,7 @@ OpenIDEA works with GitHub through the [GitHub CLI](https://cli.github.com) (`gh
     setting `GH_TOKEN`. In **Settings › Version Control › GitHub** and in the **Pull Requests** header, OpenIDEA can
     suggest a matching account for the repository (**Use `<login>` for this project**) or let you choose one
     explicitly (saved in `.openidea/settings.toml`). Choosing an account passes its `GH_TOKEN` to processes started in
-    that project (terminals, agents, Git, Pull Requests, and run configurations) without changing your global
+    that project without changing your global
     `gh auth switch` selection.
 
   </Step>
@@ -39,11 +35,9 @@ OpenIDEA works with GitHub through the [GitHub CLI](https://cli.github.com) (`gh
 
 Sign in to the server with `gh auth login --hostname ghe.example.com`. When gh resolves the project's repository on that host, its remotes there count as GitHub remotes, and every API call goes to that host with gh's active account for it. Choosing a project account (above) applies to `github.com` only; switch the Enterprise account with `gh auth switch --hostname ghe.example.com`. OpenIDEA doesn't handle the server's certificate itself: gh checks it against the system's trust store, so a server with a self-signed or internal CA certificate needs that certificate trusted there.
 
-<Note>GitLab is covered by the community plugin `aritti.gitlab`. Bitbucket is not supported.</Note>
-
 ## Menu and shortcuts
 
-The **Git › GitHub** menu (also in the editor context menu under **Git**) has:
+The **Git › GitHub** menu has:
 
 - **View Pull Requests**: opens the Pull Requests tool window.
 - **Create Pull Request…**
@@ -116,17 +110,6 @@ To mark each file as viewed when you open it, turn on **Automatically mark opene
 - Apply a suggested change with **Apply Locally**, or apply and commit it in one go with **Commit…**. Suggestions can only be applied while the pull request's branch is checked out.
 - Delete the head branch from the banner after the pull request is merged.
 
-### Review mode
-
-When the checked-out branch is the head of an open pull request, the branch widget shows `#N on branch` and review mode turns on:
-
-- Review threads appear inline in the regular editor, with the gutter **+** to add comments and change markers against the pull request base.
-- The editor's corner toolbar has **Previous Comment**, **Next Comment** and a **Review Mode** menu (**Disable Review Mode**, **Show Unresolved Comments Only**, **Show All Comments**).
-- The editor context menu adds **Show Review Diff**.
-- If your local branch is behind the remote, the branch widget offers **Update to Enable Review Mode…**.
-
-Review mode is on by default and remembered per project.
-
 ## Create a pull request
 
 **Create Pull Request…** opens a tab titled "New Pull Request at owner/repo":
@@ -152,13 +135,9 @@ If the head branch exists only locally, OpenIDEA asks for a remote branch name a
 
 The Git log can show the GitHub check status of each commit. Turn on the **GitHub Commit Checks** column in the log's **View Options › Columns**, or in **Settings › Version Control › Log**. Click a commit's icon to list its check runs; click a run to open it on GitHub.
 
-## Open a file on GitHub
-
-In the editor or the Project view, **Open In › GitHub** opens the file (at the selected lines) or directory in the browser, and **Copy Path/Reference… › GitHub Link** copies its address. The link points at the current branch's upstream, or at the HEAD commit when the branch has none. GitLab and Bitbucket remotes get the same two items.
-
 ## Not supported
 
-- Bitbucket. GitLab: see the community plugin `aritti.gitlab`.
+- GitLab and Bitbucket pull requests.
 - Cloning from, and the commit checks column for, GitHub Enterprise Server.
 - Issues, gists, notifications and creating or sharing repositories.
 - Managing GitHub Actions (re-running jobs, reading logs).

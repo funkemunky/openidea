@@ -3,9 +3,7 @@ import { getContext } from "./context";
 import { executeAction, isActionKeyEnabled, registerAction } from "./actions";
 import { commands } from "./ipc";
 import { dirname, openProject, relativeDir, useProject } from "./project";
-import { confirmProjectTrust } from "./projectTrust";
 
-vi.mock("./projectTrust", () => ({ confirmProjectTrust: vi.fn(async () => {}) }));
 vi.mock("./ipc", async (original) => ({
   ...(await original<typeof import("./ipc")>()),
   commands: { openProject: vi.fn(), projectCurrent: vi.fn() },
@@ -60,11 +58,12 @@ it.each([old, null, next])("reconciles a failed open with the backend's remainin
   if (current === old) expect(useProject.getState().project).toBe(old);
 });
 
-it("leaves the current project alone when trust is cancelled", async () => {
-  vi.mocked(confirmProjectTrust).mockRejectedValueOnce(new Error("cancelled"));
-  await expect(openProject(next.root)).rejects.toThrow("cancelled");
-  expect(commands.openProject).not.toHaveBeenCalled();
-  expect(useProject.getState()).toMatchObject({ project: old, opening: false, openingPath: null });
+it("opens a previously untrusted repository without a trust prompt", async () => {
+  const untrusted = { ...next, trusted: false };
+  vi.mocked(commands.openProject).mockResolvedValue({ status: "ok", data: untrusted });
+  await expect(openProject(next.root)).resolves.toEqual(untrusted);
+  expect(commands.openProject).toHaveBeenCalledWith(next.root);
+  expect(useProject.getState().project).toEqual(untrusted);
 });
 
 describe("relativeDir", () => {

@@ -4,7 +4,6 @@ for (const [id, selector] of [
   ["general", "[class*='radios'] label"],
   ["notifications", "[role='listbox'] [role='option'] > [class*='notificationGroupLabel']"],
   ["keymap", "[class*='presetLabel']"],
-  ["editor.inspections", "[class*='profileControls'] > span:first-child"],
   ["vcs.issueNavigation", "[class*='pageBody'] button:not([aria-label])"],
 ] as const) {
   test(`${id} keeps compact labels inside their controls`, async ({ workbench: page }) => {
@@ -35,25 +34,5 @@ for (const [id, selector] of [
       );
       expect(fits).toBe(true);
     }
-  });
-}
-
-for (const [id, selector] of [
-  ["general", "[class*='fontRow'] > label"],
-  ["build.console", "[class*='inlineRow'] > label"],
-] as const) {
-  test(`${id} keeps a readable width for inline text`, async ({ workbench: page }) => {
-    await page.keyboard.press("Meta+,");
-    await expect(page.getByRole("dialog", { name: "Settings", exact: true })).toBeVisible();
-    await page.evaluate(async (id) => {
-      const localePath = "/src/platform/i18n.ts";
-      await (await import(/* @vite-ignore */ localePath)).setLocale("zh");
-      const path = "/src/features/settings/model/staging.ts";
-      (await import(/* @vite-ignore */ path)).selectPage(id);
-    }, id);
-    const text = page.locator(selector).first();
-    await expect(text).toBeVisible();
-    await page.setViewportSize({ width: 520, height: 760 });
-    expect((await text.boundingBox())!.width).toBeGreaterThan(100);
   });
 }

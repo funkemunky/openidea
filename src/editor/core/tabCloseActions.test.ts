@@ -1,7 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { executeAction, getAction } from "@/platform/actions";
 import { setFileDecorations } from "@/workbench/contributions";
-import { resolveActionId } from "@/features/vim/rc";
 import { registerEditorActions } from "./actions";
 import { editorController, useTabs } from "./controller";
 import { useDocMeta } from "./model/document";
@@ -42,9 +41,8 @@ describe("Window › Editor Tabs close actions", () => {
     ["editor.closeUnmodifiedTabs", "Close Unmodified Tabs", "CloseAllUnmodifiedEditors"],
     ["editor.closeAllButPinned", "Close All but Pinned", "CloseAllUnpinnedEditors"],
     ["editor.closeReadOnlyTabs", "Close All Read-Only Tabs", "CloseAllReadonly"],
-  ])("%s is %s in Window, mapped from IDEA's %s", (id, title, ideaId) => {
+  ])("%s is %s in Window, mapped from IDEA's %s", (id, title, _ideaId) => {
     expect(getAction(id)).toMatchObject({ title, category: "Window" });
-    expect(resolveActionId(ideaId)).toBe(id);
   });
 
   it("closes the tabs left of the active one, keeping pinned tabs", async () => {

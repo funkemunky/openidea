@@ -3,7 +3,7 @@
  * added to Git (IDEA's Unversioned Files behaviour) and joins that list.
  */
 import type { Page } from "@playwright/test";
-import { expect, ipcCalls, openFromTree, stubDesktop, test } from "./fixtures";
+import { expect, ipcCalls, stubDesktop, test } from "./fixtures";
 
 const ROOT = "/dev/acme-api";
 
@@ -50,7 +50,6 @@ async function stubRepository(page: Page) {
 }
 
 test("dragging an unversioned file onto a changelist adds it to Git", async ({ workbench: page }) => {
-  await openFromTree(page, "build.gradle.kts");
   await stubRepository(page);
   await page.keyboard.press("Meta+k");
   const panel = page.getByRole("region", { name: "Commit", exact: true });
@@ -82,7 +81,6 @@ test("dragging an unversioned file onto a changelist adds it to Git", async ({ w
 });
 
 test("dragging one changelist onto another moves all of its files (PyCharm style)", async ({ workbench: page }) => {
-  await openFromTree(page, "build.gradle.kts");
   await stubDesktop(page);
   await page.evaluate(async (root) => {
     const h = window.__ipc.handlers;
@@ -209,7 +207,6 @@ async function dragTree(page: Page, from: { x: number; y: number; width: number;
 }
 
 test("dragging the Unversioned Files header onto a changelist adds all of them", async ({ workbench: page }) => {
-  await openFromTree(page, "build.gradle.kts");
   await stubUnversionedRepository(page);
   await page.keyboard.press("Meta+k");
   const changes = page.getByRole("region", { name: "Commit", exact: true }).getByRole("tree", { name: "Changes" });
@@ -228,7 +225,6 @@ test("dragging the Unversioned Files header onto a changelist adds all of them",
 });
 
 test("dragging selected unversioned files onto a changelist adds exactly them", async ({ workbench: page }) => {
-  await openFromTree(page, "build.gradle.kts");
   await stubUnversionedRepository(page);
   await page.keyboard.press("Meta+k");
   const changes = page.getByRole("region", { name: "Commit", exact: true }).getByRole("tree", { name: "Changes" });

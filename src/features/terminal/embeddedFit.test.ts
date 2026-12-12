@@ -40,7 +40,12 @@ vi.mock("@xterm/addon-fit", () => ({
     }
   },
 }));
-vi.mock("./session", () => ({ fontFor: () => ({}), LINK_HANDLER: {}, openExternal: vi.fn(), openFileLink: vi.fn() }));
+vi.mock("./embeddedSupport", () => ({
+  fontFor: () => ({}),
+  LINK_HANDLER: {},
+  openExternal: vi.fn(),
+  openFileLink: vi.fn(),
+}));
 vi.mock("./theme", () => ({
   readTerminalTheme: () => ({}),
   readLinkColor: () => "#000000",

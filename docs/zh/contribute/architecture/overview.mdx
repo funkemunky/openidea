@@ -70,7 +70,7 @@ flowchart TB
 - **外部工具**在能保证与命令行行为一致时直接调用其 CLI：写操作用 `git`（读操作用进程内的 gitoxide）、`docker`、`adb`、`gh`、Maven/Gradle、通过 ACP 驱动的编码 agent。
 - **插件**以 WebAssembly 组件的形式在进程内运行，每个插件一个线程、一个独立的沙箱 store。见[插件宿主](/zh/contribute/architecture/plugin-host)。
 - **`openidea-server`** 是同一个 `Host`，只是前面换成 JSON-RPC 而不是 Tauri。桌面端通过 SSH、WSL 或 `docker exec` 启动它，并把远程窗口的命令转给它。见[远程开发](/zh/contribute/architecture/remote)。
-- **本地服务**供外部客户端使用：给 AI agent 的 MCP 服务（`ide-mcp`）和内置静态 Web 服务（`ide-web`），都只监听 `127.0.0.1`。
+- **本地服务**供外部客户端使用：给 AI agent 的 MCP 服务（`ide-mcp`），只监听 `127.0.0.1`。
 
 ## 一次请求的路径
 

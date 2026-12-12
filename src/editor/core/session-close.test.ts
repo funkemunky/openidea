@@ -16,7 +16,7 @@ afterEach(() => {
   useProject.setState({ project: null, lightEdit: false, settings: initialSettings } as never);
   for (const key of [LIGHT_EDIT_SESSION, PROJECT]) {
     try {
-      localStorage.removeItem(`openidea.editorSession.v1:${key}`);
+      localStorage.removeItem(`openidea.gitManager.editorSession.v1:${key}`);
     } catch {
       /* ignore */
     }

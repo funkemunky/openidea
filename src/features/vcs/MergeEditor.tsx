@@ -6,7 +6,6 @@ import { EditorView, keymap } from "@codemirror/view";
 import { history, historyKeymap, undoDepth } from "@codemirror/commands";
 import type { MergeSides } from "@/bindings";
 import { embeddedEditorExtensions } from "@/editor/api";
-import { formatAsFile } from "@/editor/lsp/format";
 import { executeAction } from "@/platform/actions";
 import { setContext } from "@/platform/context";
 import { tx, useTxTemplate } from "@/platform/i18n";
@@ -275,7 +274,6 @@ export function MergeEditor({ input }: { input: EditorInput }) {
         mergeField.init(() => start.changes),
         mergeHistory,
         embeddedEditorExtensions(path),
-        formatAsFile.of(path),
         lang,
         resultMarks(words),
         mergeStripe("result"),
@@ -465,7 +463,7 @@ export function MergeEditor({ input }: { input: EditorInput }) {
   const [nav] = useState<DiffNavigator>(() => ({
     next: () => goto(1),
     prev: () => goto(-1),
-    jumpToSource: () => void editorService().openFile(path, { focus: true }),
+    jumpToSource: () => {},
     applyChange: () => false,
     file: () => {},
     showSettings: () => void actionHost.run("settings"),
@@ -722,15 +720,7 @@ export function MergeEditor({ input }: { input: EditorInput }) {
         </Button>
       </div>
     );
-  if (resolved)
-    return (
-      <div className={styles.message}>
-        {tx`${baseName(path)} has been resolved and staged.`}
-        <Button onClick={() => void editorService().openFile(path, { focus: true })}>
-          <T>Open File</T>
-        </Button>
-      </div>
-    );
+  if (resolved) return <div className={styles.message}>{tx`${baseName(path)} has been resolved and staged.`}</div>;
   if (binary)
     return (
       <div ref={rootRef} className={styles.message} {...focusProps}>

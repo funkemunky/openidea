@@ -3,12 +3,12 @@
  * pages: bound checkboxes, "[x] Limit … to: [N] unit" rows,
  * two-column grids, string lists and editable two-column tables.
  */
-import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
-import clsx from "clsx";
 import { Checkbox, IconButton, Input } from "@/ui";
+import clsx from "clsx";
+import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { NumberInput, Row, SearchLabel, Toggle } from "../components/Form";
 import { useLabelMatch, useSetting } from "../components/context";
-import { selectPage, type Scope } from "../model/staging";
+import { type Scope } from "../model/staging";
 import styles from "./Workflow.module.css";
 
 export function BoundToggle({
@@ -30,16 +30,6 @@ export function BoundToggle({
 
 export function Indented({ children }: { children: ReactNode }) {
   return <div className={styles.indented}>{children}</div>;
-}
-
-/** IDEA's two-column checkbox grid. */
-export function Grid({ left, right }: { left: ReactNode; right: ReactNode }) {
-  return (
-    <div className={styles.grid}>
-      <div className={styles.column}>{left}</div>
-      <div className={styles.column}>{right}</div>
-    </div>
-  );
 }
 
 /** `[x] Limit history to: [1000] rows` — a checkbox enabling a number. */
@@ -123,15 +113,6 @@ export function RadioRow<V extends string>({
         ))}
       </div>
     </Row>
-  );
-}
-
-/** Link-style button that jumps to another settings page. */
-export function PageLink({ page, children }: { page: string; children: ReactNode }) {
-  return (
-    <button type="button" className={styles.link} onClick={() => selectPage(page)}>
-      {children}
-    </button>
   );
 }
 

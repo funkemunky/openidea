@@ -5,12 +5,12 @@ description: "Where completion, navigation and other language features come from
 
 OpenIDEA's language features come from four sources, layered so that something useful is always available and the most precise source wins when it can answer.
 
-| Source                     | Crates / code                                             | Gives                                                                                                                                                           |
-| -------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Language servers (LSP)** | `ide-lsp`, `ide-jsonrpc`, `ide-tools` (installer)         | Semantic features: completion, go to definition, find usages, hover, diagnostics and quick fixes, rename, formatting, inlay hints, semantic tokens…             |
-| **The IDE's own index**    | `ide-index`                                               | Files and symbols of the whole project: Go to File / Class / Symbol and Search Everywhere, also before a server is ready.                                       |
-| **Tree-sitter syntax**     | `ide-language`, `ide-syntax`, `ide-analysis`, `ide-spell` | Outline, folding, highlighting for languages without an editor mode, structural fallbacks, duplicates and structural search, spell checking.                    |
-| **Plugins**                | `ide-host::plugins`                                       | Providers for the languages a plugin declares: completion, code actions, definitions, line markers, hover, inlay hints, semantic tokens, diagnostics, indexers. |
+| Source                     | Crates / code                                     | Gives                                                                                                                                                           |
+| -------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Language servers (LSP)** | `ide-lsp`, `ide-jsonrpc`, `ide-tools` (installer) | Semantic features: completion, go to definition, find usages, hover, diagnostics and quick fixes, rename, formatting, inlay hints, semantic tokens…             |
+| **The IDE's own index**    | `ide-index`                                       | Files and symbols of the whole project: Go to File / Class / Symbol and Search Everywhere, also before a server is ready.                                       |
+| **Tree-sitter syntax**     | `ide-language`, `ide-syntax`                      | Outline, folding, highlighting for languages without an editor mode, structural fallbacks.                                                                      |
+| **Plugins**                | `ide-host::plugins`                               | Providers for the languages a plugin declares: completion, code actions, definitions, line markers, hover, inlay hints, semantic tokens, diagnostics, indexers. |
 
 The editor itself adds CodeMirror language modes for immediate highlighting (`ui-mode` in a language definition), before any backend answer arrives.
 
@@ -66,8 +66,6 @@ Indexing never blocks: queries answer from whatever is indexed so far, and `IdeE
 - `ide-syntax`, the **structure service**: node and expression lookup, syntax errors, scopes and locals, identifier occurrences, structural ranges.
 
 The structure service is a **fallback**: features use it only when the language server is unavailable, not ready or failing, or when a refactoring came back empty over code that doesn't parse. Its answers are purely syntactic and only claim what is certain — ambiguous cases are flagged (`certain: false`, `exact: false`, candidate lists) rather than guessed.
-
-`ide-analysis` (Locate Duplicates, structural search and replace) and `ide-spell` (identifiers, comments and strings) also work on these trees.
 
 ## How results are combined
 

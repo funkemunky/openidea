@@ -1,20 +1,4 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-  type PointerEvent,
-  type ReactNode,
-  type RefObject,
-} from "react";
-import clsx from "clsx";
-import { create } from "zustand";
-import { toolWindowApplies, useToolWindowAvailability } from "./availability";
+import { tx, useI18n } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
 import { shortcutLabel } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
@@ -33,6 +17,22 @@ import {
 import { useChromeIconSize } from "@/ui/density";
 import { FOCUSABLE } from "@/ui/popupState";
 import { TabStripRegistry } from "@/ui/Tabs";
+import clsx from "clsx";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { create } from "zustand";
 import {
   ToolWindowShownProvider,
   useContributions,
@@ -41,21 +41,24 @@ import {
 } from "../contributions";
 import { useDistractionFree } from "../distractionFree";
 import { ProjectWindowRail } from "../ProjectWindowRail";
+import { toolWindowApplies, useToolWindowAvailability } from "./availability";
+import { contentTabRegistry } from "./content";
+import { ToolWindowSurface } from "./DetachedToolWindow";
 import {
+  hasStripeButton,
   hideToolWindow,
   isDetachedMode,
   MAX_SPLIT,
   MIN_SPLIT,
   moveToolWindow,
   placed,
-  resetToolWindowPlacements,
-  hasStripeButton,
   removeFromStripe,
+  resetToolWindowPlacements,
   setToolWindowSize,
   setToolWindowSplit,
   showToolWindow,
-  SLOTS,
   slotOf,
+  SLOTS,
   toggleMaximizeToolWindow,
   toggleToolWindow,
   useToolWindowLayout,
@@ -64,12 +67,9 @@ import {
   type ToolWindowSlot,
   type ToolWindowViewMode,
 } from "./store";
-import { ToolWindowSurface } from "./DetachedToolWindow";
-import { contentTabRegistry } from "./content";
 import { resetStripeNames, setStripe, STRIPE_MAX, STRIPE_MIN, useStripes, type StripeSide } from "./stripes";
 import { toolWindowTitle } from "./title";
 import styles from "./ToolWindows.module.css";
-import { tx, useI18n } from "@/platform/i18n";
 
 function byOrder(a: ToolWindowContribution, b: ToolWindowContribution) {
   return (a.order ?? 100) - (b.order ?? 100) || a.title.localeCompare(b.title);
@@ -617,100 +617,6 @@ const noTitleMenu = () => null;
 const ToolWindowFrame = createContext<{ tw: ToolWindowContribution; setOwnHeader: (own: boolean) => void } | null>(
   null,
 );
-
-/**
- * Takes the header over from the tool window while `own` is true: its content
- * then places `ToolWindowHeader`s itself, as IDEA gives each cell of a split
- * tool window (the Terminal's Split Right / Split Down) its own header.
- */
-export function useOwnToolWindowHeader(own: boolean) {
-  const setOwnHeader = useContext(ToolWindowFrame)?.setOwnHeader;
-  useLayoutEffect(() => {
-    if (!setOwnHeader || !own) return;
-    setOwnHeader(true);
-    return () => setOwnHeader(false);
-  }, [setOwnHeader, own]);
-}
-
-export interface ToolWindowHeaderProps {
-  /** Shows the window's title (a split's first cell). */
-  title?: boolean;
-  /** Shows the window's own buttons: header actions, ⋮ options and hide (a split's last cell). */
-  actions?: boolean;
-  /** Its tab strip is the one Close Tab (⌘W) acts on. */
-  closeTarget?: boolean;
-  /** Content tabs, after the title. */
-  children?: ReactNode;
-}
-
-/** A header row of the tool window whose content renders it (see `useOwnToolWindowHeader`). */
-export function ToolWindowHeader({
-  title = true,
-  actions = true,
-  closeTarget = false,
-  children,
-}: ToolWindowHeaderProps) {
-  const tw = useContext(ToolWindowFrame)?.tw;
-  const registry = useMemo(() => (tw && closeTarget ? contentTabRegistry(tw.id) : null), [tw, closeTarget]);
-  if (!tw) return null;
-  return (
-    <HeaderRow tw={tw} title={title} actions={actions}>
-      <TabStripRegistry.Provider value={registry}>{children}</TabStripRegistry.Provider>
-    </HeaderRow>
-  );
-}
-
-/** Makes the tab strips in `children`, rendered in a tool window's content, the ones Close Tab (⌘W) acts on. */
-export function ToolWindowContentTabs({ children }: { children: ReactNode }) {
-  const tw = useContext(ToolWindowFrame)?.tw;
-  const registry = useMemo(() => (tw ? contentTabRegistry(tw.id) : null), [tw]);
-  return <TabStripRegistry.Provider value={registry}>{children}</TabStripRegistry.Provider>;
-}
-
-/** A sub-page a tool window shows as a phone page: the shell's top bar leads back from it. */
-export interface ToolWindowPageNav {
-  title: ReactNode;
-  /** Under the title: the sub-page's state. */
-  detail?: ReactNode;
-  back: () => void;
-  /** Right of the title (a "⋮" menu). */
-  actions?: ReactNode;
-}
-
-/** The sub-pages tool windows show now, by tool window id (`useToolWindowPageNav`). */
-export const useToolWindowPageNavs = create<{ navs: ReadonlyMap<string, ToolWindowPageNav> }>(() => ({
-  navs: new Map(),
-}));
-
-/**
- * Shows the content at a sub-page while `nav` is set: on a phone the shell's top bar turns into
- * its navigation bar (back, title, actions). Elsewhere it has no effect.
- */
-export function useToolWindowPageNav(nav: ToolWindowPageNav | null) {
-  const id = useContext(ToolWindowFrame)?.tw.id;
-  useLayoutEffect(() => {
-    if (!id) return;
-    const set = (value: ToolWindowPageNav | null) =>
-      useToolWindowPageNavs.setState((s) => {
-        const navs = new Map(s.navs);
-        if (value) navs.set(id, value);
-        else navs.delete(id);
-        return { navs };
-      });
-    set(nav);
-    return () => set(null);
-  }, [id, nav]);
-}
-
-/**
- * The Options (`⋮` Move To / Maximize / Hide) and Hide (`—`) buttons of a tool
- * window that uses `useOwnToolWindowHeader` without a full `ToolWindowHeader`.
- */
-export function ToolWindowCornerActions({ className }: { className?: string }) {
-  const tw = useContext(ToolWindowFrame)?.tw;
-  if (!tw) return null;
-  return <ToolWindowActionsBar tw={tw} className={className} />;
-}
 
 /**
  * The window is a whole page (the phone shell), not docked in the layout: its

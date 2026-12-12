@@ -10,7 +10,7 @@ import { tx } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
 import { shortcutLabel } from "@/platform/keymap";
 import { Button, IconButton } from "@/ui";
-import { editorService, usePaneShown } from "@/workbench/contributions";
+import { usePaneShown } from "@/workbench/contributions";
 import type { DiffEditorProps } from "./DiffEditor";
 import { requireDisplayedText, staleDiff, writeIndexChunk } from "./stagingDiffEdits";
 import {
@@ -150,7 +150,6 @@ export function StagingDiff({
   input,
   documentOwner,
   onNeighbour,
-  onJumpToSource,
   onClose,
   toolbarActions,
   metadataLoading = false,
@@ -393,21 +392,6 @@ export function StagingDiff({
       setPendingFile(dir);
     }
   };
-  const jumpToSource = () => {
-    const local = views.current?.[2];
-    if (!local || snapshot?.model.texts[2] == null) return;
-    const head = local.state.selection.main.head;
-    const line = local.state.doc.lineAt(head);
-    void Promise.resolve(indexDoc?.save())
-      .then(() => {
-        onJumpToSource?.();
-        return editorService().openFile(data.path, {
-          focus: true,
-          selection: { line: line.number - 1, col: head - line.from },
-        });
-      })
-      .catch(() => {}); // Keep the diff open with the index draft on a failed save.
-  };
   const navigator = useRef<DiffNavigator>({
     next: () => {},
     prev: () => {},
@@ -425,7 +409,6 @@ export function StagingDiff({
     nav.next = () => step(1);
     nav.prev = () => step(-1);
     nav.file = file;
-    nav.jumpToSource = jumpToSource;
     nav.applyChange = (source) => {
       const change = changes[selected];
       if (!change) return false;
@@ -499,15 +482,6 @@ export function StagingDiff({
               onClick={() => file(1)}
             />
           </>
-        )}
-        {!gitlink && snapshot?.model.texts[2] != null && (
-          <IconButton
-            icon="edit"
-            title="Jump to Source"
-            shortcut={shortcutLabel("diff.jumpToSource")}
-            size="small"
-            onClick={jumpToSource}
-          />
         )}
         <IconButton icon="refresh" title="Refresh" size="small" onClick={refresh} />
         <span className={styles.count} role="status">

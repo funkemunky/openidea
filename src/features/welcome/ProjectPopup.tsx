@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import clsx from "clsx";
-import { PhoneLinkStatus } from "@/phone/PhoneLinkStatus";
-import { onPhoneProjectsChanged } from "@/phone/project";
 import { executeAction, useActions } from "@/platform/actions";
 import { call, commands, isTauri, type OpenProject, type RecentProject } from "@/platform/ipc";
 import { HighlightedText, Icon, Popup, showContextMenu, type IconName, T } from "@/ui";
@@ -10,7 +8,6 @@ import { askRemoveRecent, ProjectBadge, projectAppearanceMenu, recentMenu, unava
 import { filterRecent, loadRecent, openRecent, useRecent, type RecentMatch } from "./recent";
 import styles from "./ProjectPopup.module.css";
 import { tx } from "@/platform/i18n";
-import { parseRemoteLocation, remoteLocation } from "@/platform/remote";
 import { projectWindowOverride, type ProjectWindowOverride } from "@/workbench/projectWindow";
 
 type Entry =
@@ -18,11 +15,8 @@ type Entry =
   | { kind: "project"; open: boolean; m: RecentMatch };
 
 const ACTIONS: { id: string; label: string; icon: IconName }[] = [
-  { id: "phone.projectsAndConnections", label: "Switch Project…", icon: "remote" },
-  { id: "file.newProject", label: "New Project…", icon: "plus" },
   { id: "file.openProject", label: "Open…", icon: "folder" },
   { id: "vcs.clone", label: "Clone Repository…", icon: "branch" },
-  { id: "remote.connect", label: "Remote Development…", icon: "remote" },
 ];
 
 function useOpenProjects(): OpenProject[] {
@@ -52,14 +46,11 @@ export function ProjectPopup({ anchor, onClose }: ProjectPopupProps) {
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const off = import.meta.env.VITE_OPENIDEA_PHONE ? onPhoneProjectsChanged(loadRecent) : undefined;
     void loadRecent();
-    return off;
   }, []);
 
   const entries = useMemo<Entry[]>(() => {
-    // A remote window's project is keyed like its recent entry (`wsl://…`, `ssh://…`).
-    const location = (p: OpenProject) => (p.remote ? remoteLocation(p.remote, p.root) : p.root);
+    const location = (p: OpenProject) => p.root;
     const openPaths = new Set(openProjects.map(location));
     const asRecent = (p: OpenProject): RecentProject => {
       const path = location(p);
@@ -90,9 +81,7 @@ export function ProjectPopup({ anchor, onClose }: ProjectPopupProps) {
     onClose();
     if (e.kind === "action") void executeAction(e.id);
     // An open project goes to its window.
-    else if (e.open && !parseRemoteLocation(e.m.project.path))
-      void call(commands.windowOpenProject(e.m.project.path, false, [], false)).catch(() => undefined);
-    // Opening a remote location focuses the window already connected to it.
+    else if (e.open) void call(commands.windowOpenProject(e.m.project.path, false, [], false)).catch(() => undefined);
     else void openRecent(e.m.project, override);
   };
 
@@ -198,7 +187,6 @@ export function ProjectPopup({ anchor, onClose }: ProjectPopupProps) {
           </div>
         )}
       </div>
-      {import.meta.env.VITE_OPENIDEA_PHONE && <PhoneLinkStatus />}
     </Popup>
   );
 }

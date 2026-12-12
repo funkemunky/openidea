@@ -21,13 +21,10 @@ export function GitSigningRow() {
   const project = useProject((s) => s.project);
   const newProjects = useSettingsDialog((s) => s.newProjects);
   const [open, setOpen] = useState(false);
-  const canConfigure = !!project?.trusted && !newProjects && isTauri();
+  const canConfigure = !!project && !newProjects && isTauri();
 
   return (
-    <Row
-      label="GPG signing"
-      hint={project?.trusted === false && !newProjects ? "Trust the project to configure GPG signing." : undefined}
-    >
+    <Row label="GPG signing">
       <Button disabled={!canConfigure} onClick={() => setOpen(true)}>
         <T>Configure GPG Signature…</T>
       </Button>

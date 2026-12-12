@@ -146,14 +146,11 @@ describe("CompareToolWindow", () => {
     useProject.setState({ project: null });
   });
 
-  it("lists the worktree diff and jumps to the selected source file", async () => {
+  it("lists the worktree diff without opening source files", async () => {
     render(<CompareToolWindow />);
-    const jump = screen.getByRole("button", { name: "Jump to Source" });
-    expect(jump).toBeDisabled();
     fireEvent.mouseDown(await screen.findByText("app.ts"), { button: 0 });
-    expect(jump).toBeEnabled();
-    fireEvent.click(jump);
-    expect(mocks.openFile).toHaveBeenCalledWith("/workspace/client/src/app.ts", { focus: true });
+    expect(screen.queryByRole("button", { name: "Jump to Source" })).toBeNull();
+    expect(mocks.openFile).not.toHaveBeenCalled();
   });
 
   it("opens a file's diff with the listed files as its chain, so F7 goes on to the next file (IDEA)", async () => {
@@ -210,38 +207,23 @@ describe("CompareToolWindow", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Cannot compare server against main: revision unavailable");
   });
 
-  it("shows Java and Kotlin declarations from the compared repository and skips deleted files", async () => {
-    const base = "/workspace/client/src/";
+  it("shows file-type icons for compared files, including deleted files", async () => {
     mocks.worktree.mockResolvedValue({
       status: "ok",
       data: [
-        { ...modified, path: "src/PricingRule.java", kind: "renamed", oldPath: "src/Rule.java" },
-        { ...modified, path: "src/Order.java" },
-        { ...modified, path: "src/OrderTest.java", kind: "added" },
+        { ...modified, path: "src/Rule.java", kind: "renamed", oldPath: "src/Old.java" },
         { ...modified, path: "src/Removed.java", kind: "deleted" },
         { ...modified, path: "src/Pricing.kt" },
-        modified,
-      ],
-    });
-    mocks.presentations.mockResolvedValue({
-      status: "ok",
-      data: [
-        { path: base + "PricingRule.java", presentation: { kind: "interface" } },
-        { path: base + "Order.java", presentation: { kind: "class" } },
-        { path: base + "OrderTest.java", presentation: { kind: "class" } },
-        { path: base + "Pricing.kt", presentation: { kind: "object" } },
       ],
     });
     render(<CompareToolWindow />);
-    expect(await screen.findByTestId("icon-interface")).toBeInTheDocument();
-    expect(screen.getByText("PricingRule.java").previousElementSibling).toBe(screen.getByTestId("icon-interface"));
-    expect(screen.getByText("Order.java").previousElementSibling).toBe(screen.getByTestId("icon-class"));
-    expect(screen.getByText("OrderTest.java").previousElementSibling).toBe(screen.getByTestId("icon-jvm-test"));
-    expect(screen.getByText("Removed.java").previousElementSibling).toBe(screen.getByTestId("icon-file-java"));
-    expect(screen.getByText("Pricing.kt").previousElementSibling).toBe(screen.getByTestId("icon-kotlin-object"));
-    expect(mocks.presentations.mock.calls.flatMap(([paths]) => paths).sort()).toEqual(
-      ["Order.java", "OrderTest.java", "Pricing.kt", "PricingRule.java"].map((name) => base + name),
+    expect((await screen.findByText("Rule.java")).previousElementSibling).toHaveAttribute(
+      "data-testid",
+      "icon-file-java",
     );
+    expect(screen.getByText("Removed.java").previousElementSibling).toHaveAttribute("data-testid", "icon-file-java");
+    expect(screen.getByText("Pricing.kt").previousElementSibling).toHaveAttribute("data-testid", "icon-file-kotlin");
+    expect(mocks.presentations).not.toHaveBeenCalled();
   });
 
   it("keeps the file-type icon for a comparison of two revisions", async () => {
@@ -326,7 +308,7 @@ describe("CompareToolWindow", () => {
   it("has no Jump to Source for a file deleted from the working tree", async () => {
     render(<CompareToolWindow />);
     fireEvent.mouseDown(await screen.findByText("old.ts"), { button: 0 });
-    expect(screen.getByRole("button", { name: "Jump to Source" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Jump to Source" })).toBeNull();
   });
 
   it("swaps the sides of the shown diff", async () => {

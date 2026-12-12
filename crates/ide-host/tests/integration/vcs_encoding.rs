@@ -29,7 +29,6 @@ fn repo() -> (tempfile::TempDir, PathBuf, PathBuf) {
 
 async fn open(base: &Path, root: &Path) -> (Host, Arc<Project>) {
     let host = Host::new(common::host_config(base));
-    host.trust.decide(root, true, false).unwrap();
     let project = host.open_project("main", root).unwrap();
     for _ in 0..500 {
         if !project.repos().is_empty() {
@@ -137,7 +136,6 @@ async fn a_directory_symlink_revision_is_its_target() {
     git(&root, &["add", "."]);
     git(&root, &["commit", "-m", "Add a directory symlink"]);
     let host = Host::new(common::host_config(&base));
-    host.trust.decide(&root, true, false).unwrap();
     let project = host.open_project("main", &root).unwrap();
     for _ in 0..500 {
         if !project.repos().is_empty() {

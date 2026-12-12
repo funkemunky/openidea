@@ -32,7 +32,6 @@ async fn moving_a_repository_into_the_project_registers_it() {
     git_init(&prepared);
 
     let host = Host::new(common::host_config(&base));
-    host.trust.decide(&root, true, false).unwrap();
     let project = host.open_project("main", &root).unwrap();
     // The scan on project open runs in the background: wait for it before moving anything in.
     wait_until("the project's own repository", || project.repos().roots().len() == 1).await;

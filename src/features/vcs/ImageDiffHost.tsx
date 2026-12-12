@@ -3,9 +3,8 @@ import clsx from "clsx";
 import { setContext } from "@/platform/context";
 import { shortcutLabel } from "@/platform/keymap";
 import { IconButton, isPopupOpen } from "@/ui";
-import { editorService } from "@/workbench/contributions";
 import type { DiffEditorProps } from "./DiffEditor";
-import { chainNeighbour, openDiff, sideFile, type DiffData } from "./diffInput";
+import { chainNeighbour, openDiff, type DiffData } from "./diffInput";
 import { changedChainNeighbour } from "./diffNavigation";
 import { focusedDiffNavigator, setFocusedDiffNavigator, type DiffNavigator } from "./diffNavigator";
 import { loadDiffOptions } from "./diffOptions";
@@ -17,7 +16,6 @@ export function ImageDiffHost({
   onSource,
   onNeighbour,
   skipUnchangedFiles = true,
-  onJumpToSource,
   onClose,
   toolbarActions,
   fit,
@@ -48,20 +46,14 @@ export function ImageDiffHost({
         onClose?.();
         return !!onClose;
       },
-      jumpToSource: () => {
-        const path = sideFile(data.right, data.path) ?? sideFile(data.left, data.path);
-        if (path) {
-          onJumpToSource?.();
-          void editorService().openFile(path, { focus: true });
-        }
-      },
+      jumpToSource: () => {},
       applyChange: () => false,
       showSettings: () => {},
       focusOpposite: () => false,
       swapSides: () => false,
       showInExternalTool: () => false,
     };
-  }, [data, onClose, onJumpToSource, onNeighbour, skipUnchangedFiles]);
+  }, [data, onClose, onNeighbour, skipUnchangedFiles]);
   const blur = useCallback(() => {
     if (focusedDiffNavigator() !== navigator) return;
     setFocusedDiffNavigator(null);

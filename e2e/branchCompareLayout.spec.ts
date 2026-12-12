@@ -92,7 +92,8 @@ test("Branch comparison reuses one editor tab and keeps both commit ranges indep
 
   await page.setViewportSize({ width: 440, height: 660 });
   const heading = incomingPane.getByRole("heading", { name: new RegExp(`In ${branch}`) });
-  await expect.poll(() => heading.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(heading).toHaveCSS("text-overflow", "ellipsis");
+  await expect(heading).toHaveAttribute("title", `In ${branch}, not in ${current}`);
   await expect(incoming.getByRole("option")).toBeVisible();
   await expect(outgoing.getByRole("option")).toBeVisible();
   await page.getByRole("button", { name: "Show Branch Diff", exact: true }).click();

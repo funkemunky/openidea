@@ -59,11 +59,22 @@ beforeEach(() => {
     installToolWindowActions(),
   ];
   loadProjectToolWindowLayout("/work/a");
+  showToolWindow("project");
 });
 
 afterEach(() => disposers.forEach((d) => d()));
 
 describe("tool window layouts", () => {
+  it("ignores named IDE layouts stored under the old key", () => {
+    localStorage.setItem(
+      "openidea.toolWindowLayouts.v1",
+      JSON.stringify({ active: "IDE", layouts: [{ name: "IDE", layout: { visible: { left: "project" } } }] }),
+    );
+    _reloadLayouts();
+    expect(layoutNames()).toEqual([]);
+    loadProjectToolWindowLayout("/work/new");
+    expect(useToolWindowLayout.getState().visible).toMatchObject({ left: "commit", bottom: "git" });
+  });
   it("restores the current layout, and saves changes into it", async () => {
     setContext("projectOpen", true);
     setToolWindowSize("bottom", 400);
@@ -159,7 +170,7 @@ describe("tool window layouts", () => {
 
   it("loads older active layouts without stripe choices using contribution defaults", () => {
     localStorage.setItem(
-      "openidea.toolWindowLayouts.v1",
+      "openidea.gitManager.toolWindowLayouts.v1",
       JSON.stringify({ active: "Old", layouts: [{ name: "Old", layout: { sizes: { left: 340 } } }] }),
     );
     _reloadLayouts();
@@ -173,7 +184,7 @@ describe("tool window layouts", () => {
   it("uses a layout selected in another window without changing the open project's layout", () => {
     setToolWindowSize("left", 320);
     saveLayout("Original");
-    const key = "openidea.toolWindowLayouts.v1";
+    const key = "openidea.gitManager.toolWindowLayouts.v1";
     localStorage.setItem(
       key,
       JSON.stringify({ active: "Other window", layouts: [{ name: "Other window", layout: { sizes: { left: 410 } } }] }),
@@ -189,7 +200,7 @@ describe("tool window layouts", () => {
     showToolWindow("terminal");
     restoreDefaultLayout();
     expect(isToolWindowVisible("terminal")).toBe(false);
-    expect(isToolWindowVisible("project")).toBe(true);
+    expect(useToolWindowLayout.getState().visible).toMatchObject({ left: "commit", bottom: "git" });
   });
 
   it("saves view modes with a layout; the default layout docks and pins every window", () => {
@@ -222,7 +233,7 @@ describe("tool window layouts", () => {
     _reloadLayouts();
     expect(layoutNames()).toEqual(["Kept"]);
     localStorage.setItem(
-      "openidea.toolWindowLayouts.v1",
+      "openidea.gitManager.toolWindowLayouts.v1",
       JSON.stringify({ layouts: [{ name: "" }, { nope: 1 }, { name: "X", layout: 5 }] }),
     );
     _reloadLayouts();

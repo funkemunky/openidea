@@ -60,7 +60,9 @@ function ComparisonPane({ id, label }: { id: string; label: string }) {
   return (
     <SplitPanel id={id} defaultSize="50%" minSize="23%">
       <section className={styles.range} aria-label={label}>
-        <h3 className={styles.rangeTitle}>{label}</h3>
+        <h3 className={styles.rangeTitle} title={label}>
+          {label}
+        </h3>
         <LogScope id={id}>
           <LogView />
         </LogScope>

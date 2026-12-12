@@ -1,7 +1,6 @@
 /**
  * Version control (Git) feature: status decorations, title bar branch widget,
- * editor change markers / annotations, Commit and Git tool windows, diff,
- * merge and Local History editors, remote operations.
+ * Commit and Git tool windows, diff and merge editors, and remote operations.
  */
 import { auxiliaryWindow } from "@/platform/auxWindow";
 import { installInclusionSync } from "./inclusionSync";
@@ -10,21 +9,18 @@ import { installBackendChangelists } from "./backendChangelists";
 import { gateByVcsKind } from "./vcsKind";
 import { registerVcsToolWindow } from "./vcsToolWindow";
 import { installVcsArgContext } from "./vcsArgContext";
-import { installGitEnabledContext, whileVcsEnabled } from "@/platform/gitEnabled";
-import { useTodoSettings } from "@/platform/todo";
-import { editorsFor, registerEditorContribution } from "@/editor/api";
+import { installGitEnabledContext, whileGitEnabled } from "@/platform/gitEnabled";
 import {
   notifications,
   provideChangesViewSelection,
   registerEditorKind,
-  registerMenuGroup,
   registerOverlay,
   registerStatusItem,
   registerTitleItem,
   registerToolWindow,
 } from "@/workbench/contributions";
 import { provideRevisionComparisonService } from "@/workbench/gitActions";
-import { executeAction, getAction, isActionEnabled, registerActions } from "@/platform/actions";
+import { executeAction, registerActions } from "@/platform/actions";
 import { lazyComponent } from "@/ui";
 import { commitWindowFocused, registerVcsActions } from "./actions";
 import { installChangelists } from "./changelists";
@@ -43,9 +39,7 @@ import {
   installOperationNoticeExpiry,
   openGitRevisionComparison,
 } from "./operations";
-import { annotationsShown, blameSlot } from "./blame";
 import { activateRevisionAnnotations } from "./annotateRevisionProvider";
-import { inlineBlame } from "./inlineBlame";
 import {
   BranchWidget,
   BranchesPopupHost,
@@ -60,18 +54,12 @@ import { activateDiffViewer } from "./diffViewer";
 import { installDiffEditorHost } from "./DiffWindow";
 import { VcsDialogHost } from "./dialogs";
 import { installCloneFinishedEvents, installCloneHandoff } from "./clone";
-import { changeMarkers, hasLinkedHistory } from "./gutter";
-import { installHunkPopup } from "./HunkPopup";
-import { LOCAL_HISTORY_KIND } from "./localHistoryKind";
 import { DIRECTORY_COMPARE_KIND, directoryCompareTitle, type DirectoryCompareData } from "./directoryCompareKind";
 import { SELECTION_HISTORY_KIND, type SelectionHistoryData } from "./selectionHistoryKind";
-import { registerLocalHistoryActions } from "./localHistoryActions";
 import { MERGE_KIND, type MergeData } from "./mergeKind";
 import { registerMergeActions } from "./mergeActions";
 import { baseName, stripSlash } from "./model";
 import { installCommitChecks } from "./commitChecks";
-import { installDiagnosticsTracking } from "./commitAnalysis";
-import { installPostCommitChecks } from "./postCommitChecks";
 import { installCommitMessages, useCommit } from "./commitStore";
 import { installDraftRevision, provideCommit } from "./commitSelection";
 import { activate as activateConflictBanner } from "./conflictBanner";
@@ -81,13 +69,10 @@ import { MergeRebaseWidget } from "./MergeRebaseWidget";
 import { installFileConfirmations } from "./confirmations";
 import { installIncomingCheck } from "./incoming";
 import { closeLogTab, installGitLog, selectGitTab, useGitLog } from "./logStore";
-import { installSvnToolWindow } from "./svnWorkingCopies";
 import {
   currentRepoRoot,
-  annotateLabel,
   existsOnDisk,
   installVcsStore,
-  trackOtherVcsRoots,
   onConflictsChanged,
   onConflictsCleared,
   refreshNow,
@@ -96,16 +81,16 @@ import {
   selectRepo,
   useVcs,
 } from "./store";
-import { installRootSync } from "./rootSync";
 import { tx } from "@/platform/i18n";
 import { call, commands, nextRequestId } from "@/platform/ipc";
 import { openExternalUrl } from "@/platform/openUrl";
-import { useProject } from "@/platform/project";
 import { openOnRemoteActions, registerOpenOnRemote } from "./openOnRemote";
 import { copyBranchNameActions } from "./copyBranchName";
 import { copyRepositoryPathActions, registerCopyRepositoryPath } from "./copyRepositoryPath";
 import { activateSettingsPages } from "./settingsPages";
+import { registerFileActions } from "./fileActions";
 import { registerStagedEditor } from "./StagedEditor";
+import { BookmarkMnemonicOverlay } from "./BookmarkMnemonic";
 
 /** The Resolve/Continue/Abort buttons exist in the title bar only while there is something to resolve. */
 function trackMergeRebaseItem(): () => void {
@@ -225,7 +210,6 @@ function registerGitContributions(): () => void {
     registerLogPaneActions(),
     trackTitleItem(),
     trackMergeRebaseItem(),
-    installHunkPopup(),
     installCloneHandoff(),
     installCloneFinishedEvents(),
     registerOverlay({ id: "vcs.branches", component: BranchesPopupHost }),
@@ -235,31 +219,6 @@ function registerGitContributions(): () => void {
     registerVcsToolWindow(),
     installVcsArgContext(),
     provideRevisionComparisonService(openGitRevisionComparison),
-    registerEditorContribution({
-      id: "vcs.changeMarkers",
-      order: 60,
-      extensions: (ctx) => [changeMarkers(ctx), blameSlot(), inlineBlame(ctx)],
-    }),
-    registerMenuGroup({
-      id: "vcs.gutter",
-      menus: ["editorGutter"],
-      order: 10,
-      items: (_menu, { paths: [path] }) => {
-        const action = getAction("vcs.annotate");
-        if (!path || !action || !isActionEnabled(action, undefined, path)) return [];
-        const editors = editorsFor(path);
-        const shown = editors.some((h) => annotationsShown(h.view));
-        const label = editors.some(({ view }) => hasLinkedHistory(view.state))
-          ? "Annotate with Git Blame"
-          : annotateLabel(path);
-        return [
-          {
-            label: shown ? "Close Annotations" : label,
-            run: () => void executeAction("vcs.annotate", path),
-          },
-        ];
-      },
-    }),
   ];
   return () => disposers.reverse().forEach((d) => d());
 }
@@ -270,7 +229,6 @@ function installLfsNotice(): () => void {
   const checked = new Set<string>();
   const running = new Set<string>();
   return useVcs.subscribe(({ heads }) => {
-    if (!useProject.getState().project?.trusted) return;
     for (const [root, head] of Object.entries(heads)) {
       if (!head.lfs || checked.has(root) || running.has(root)) continue;
       running.add(root);
@@ -302,7 +260,6 @@ function installLfsNotice(): () => void {
 function installSubmoduleNotice(): () => void {
   const offered = new Set<string>();
   return useVcs.subscribe(({ heads }) => {
-    if (!useProject.getState().project?.trusted) return;
     for (const [root, head] of Object.entries(heads)) {
       const missing = head.uninitializedSubmodules ?? [];
       const key = `vcs.submodules:${root}`;
@@ -411,21 +368,13 @@ export function activate(): () => void {
   const disposers = [
     installGitEnabledContext(),
     installVcsStore(),
-    trackOtherVcsRoots(),
     installLfsNotice(),
     installSubmoduleNotice(),
     installUnavailableReposNotice(),
     clearUnstashConflictNotices,
     installOperationNoticeExpiry(() => resolvedNoticeRepo),
-    installRootSync(),
     installGitLog(),
-    installSvnToolWindow(),
-    installDiagnosticsTracking(),
     installCommitChecks(),
-    useTodoSettings.subscribe(() => {
-      if (workflowSettings().vcs.commit.checkTodo) useCommit.setState({ checkResult: null });
-    }),
-    installPostCommitChecks(),
     installCommitMessages(),
     installDraftRevision(),
     provideCommit(),
@@ -453,14 +402,15 @@ export function activate(): () => void {
       (signOff) => useCommit.setState({ signOff }),
     ),
     registerVcsActions(),
+    registerFileActions(),
     activateSettingsPages(),
-    registerLocalHistoryActions(),
     installChangelists(),
     installBackendChangelists(),
     trackOperationContext(),
     registerCompareActions(),
     registerMergeActions(),
     registerOverlay({ id: "vcs.dialogs", component: VcsDialogHost }),
+    registerOverlay({ id: "vcs.bookmarkMnemonic", component: BookmarkMnemonicOverlay }),
     registerWorktreeIncludeEditor(),
     activateConflictMarkers(),
     registerEditorKind({
@@ -517,12 +467,6 @@ export function activate(): () => void {
       restorable: true,
     }),
     registerEditorKind({
-      kind: LOCAL_HISTORY_KIND,
-      component: lazyComponent(() => import("./LocalHistory").then((m) => m.LocalHistoryEditor)),
-      title: (input) => `Local History: ${baseName((input.data as { path: string }).path)}`,
-      icon: () => "clock",
-    }),
-    registerEditorKind({
       kind: SELECTION_HISTORY_KIND,
       component: lazyComponent(() => import("./SelectionHistory").then((m) => m.SelectionHistoryEditor)),
       title: (input) => {
@@ -533,7 +477,7 @@ export function activate(): () => void {
     }),
     // Everything that shows or runs Git: registered only while Settings › Git › Enable Git integration
     // is on, or while the project has a working copy of another system (Git's own parts hidden by `vcsKind`).
-    whileVcsEnabled(registerGitContributions),
+    whileGitEnabled(registerGitContributions),
   ];
   return () => {
     onConflictsChanged(() => undefined);

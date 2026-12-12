@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { bootCloneWindow } from "./cloneWindowBoot";
-import { embeddedTerminal } from "./workbench/contributions";
+import { embeddedTerminal, useCloneSources } from "./workbench/contributions";
 
 vi.mock("./features/app/locale", () => ({ installLocaleSync: () => () => {} }));
 vi.mock("./features/settings/runtime", () => ({ trackRuntimeSettings: () => () => {} }));
@@ -13,5 +13,6 @@ describe("bootCloneWindow", () => {
     expect(embeddedTerminal()).toBeUndefined();
     bootCloneWindow("main");
     expect(embeddedTerminal()).toBeTypeOf("function");
+    expect(useCloneSources.getState().sources.has("github")).toBe(true);
   });
 });

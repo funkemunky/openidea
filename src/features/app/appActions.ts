@@ -1,18 +1,17 @@
-import { redo, undo } from "@codemirror/commands";
-import { EditorView } from "@codemirror/view";
 import type { Action } from "@/platform/actions";
+import { readClipboardPlainText } from "@/platform/clipboard";
 import { revealInFileManager } from "@/platform/fileManager";
 import { t } from "@/platform/i18n";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { selectReadingPane } from "@/ui";
 import { maybeEditorService, notifications, runUndoHandlers } from "@/workbench/contributions";
+import { redo, undo } from "@codemirror/commands";
+import { EditorView } from "@codemirror/view";
 import { showAbout } from "./AboutDialog";
-import { canDictate, startDictation } from "./dictation";
 import { quitApp } from "./closeGuard";
+import { canDictate, startDictation } from "./dictation";
 import { guessOs } from "./host";
 import { showKeymapReference } from "./KeymapReference";
-import { checkForUpdates } from "./updates";
-import { readClipboardPlainText } from "@/platform/clipboard";
 
 function errorText(e: unknown) {
   return e instanceof Error ? e.message : String(e);
@@ -22,7 +21,7 @@ export async function showLog(): Promise<void> {
   if (!isTauri()) return;
   try {
     const loc = await call(commands.appLogLocation());
-    await revealInFileManager(loc.file ?? loc.dir, null);
+    await revealInFileManager(loc.file ?? loc.dir);
   } catch (e) {
     notifications().notify({ level: "error", title: t("app.log.failed"), body: errorText(e) });
   }
@@ -74,19 +73,6 @@ export function editCommand(command: "undo" | "redo" | "cut" | "copy" | "paste" 
   };
 }
 
-/** Registered only when the build has an update endpoint (`BuildInfo.updates`). */
-export function updateActions(): Action[] {
-  return [
-    {
-      id: "app.checkForUpdates",
-      title: t("app.action.checkForUpdates"),
-      category: t("app.category.help"),
-      keywords: ["update", "upgrade", "version"],
-      run: checkForUpdates,
-    },
-  ];
-}
-
 export function appActions(): Action[] {
   const os = guessOs();
   const edit = (id: string, command: Parameters<typeof editCommand>[0], key: string): Action => ({
@@ -123,17 +109,15 @@ export function appActions(): Action[] {
     edit("edit.paste", "paste", "app.action.paste"),
     edit("edit.selectAll", "selectAll", "app.action.selectAll"),
   ];
-  if (!import.meta.env.VITE_OPENIDEA_PHONE) {
-    actions.push({
-      id: "edit.startDictation",
-      title: t("app.action.startDictation"),
-      category: t("app.category.edit"),
-      icon: "microphone",
-      keywords: ["voice", "speech", "speak", "talk", "microphone", "voice typing", "speech to text"],
-      // macOS Dictation and Windows voice typing type into the focused text field.
-      enabled: () => canDictate(),
-      run: startDictation,
-    });
-  }
+  actions.push({
+    id: "edit.startDictation",
+    title: t("app.action.startDictation"),
+    category: t("app.category.edit"),
+    icon: "microphone",
+    keywords: ["voice", "speech", "speak", "talk", "microphone", "voice typing", "speech to text"],
+    // macOS Dictation and Windows voice typing type into the focused text field.
+    enabled: () => canDictate(),
+    run: startDictation,
+  });
   return actions;
 }

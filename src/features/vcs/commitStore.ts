@@ -53,7 +53,6 @@ export interface CommitState extends CommitAuthorDetails {
   /** With several repositories, a node per repository above their files. */
   groupByRepo: boolean;
   /** Group the changes by project / build module. */
-  groupByModule: boolean;
   /** With change lists, keep untracked files in their own group instead of Changes. */
   showUnversionedSeparately: boolean;
   /** With the staging area, keep untracked files in their own group instead of Unstaged Changes. */
@@ -118,7 +117,6 @@ export const useCommit = create<CommitState>(() => ({
   groupByDir: readBool("openidea.vcs.groupByDir", true),
   groupByStaging: readBool("openidea.vcs.groupByStaging", false),
   groupByRepo: readBool("openidea.vcs.groupByRepo", true),
-  groupByModule: readBool("openidea.vcs.groupByModule", false),
   showUnversionedSeparately: readBool("openidea.vcs.showUnversionedSeparately", true),
   // IDEA's staging tree lists untracked files under Unstaged.
   showUnversionedSeparatelyStaging: readBool("openidea.vcs.showUnversionedSeparately.staging", false),
@@ -209,16 +207,6 @@ export function setGroupByRepo(v: boolean) {
   }
 }
 
-export function setGroupByModule(v: boolean) {
-  useCommit.setState({ groupByModule: v });
-  try {
-    localStorage.setItem("openidea.vcs.groupByModule", String(v));
-  } catch {
-    // ignore
-  }
-}
-
-/** Show Unversioned Files Separately for the tree in use: the staging area's or the change lists'. */
 export function showsUnversionedSeparately(
   s: Pick<CommitState, "showUnversionedSeparately" | "showUnversionedSeparatelyStaging">,
   staging: boolean,

@@ -26,7 +26,6 @@ export function useGhSignIn() {
   };
   const dialog = open ? (
     <CliSignInDialog
-      target={{ kind: "gh" }}
       onClose={() => setOpen(false)}
       onCompleted={() => {
         const beforeRev = useGhProjectAccount.getState().revision;
@@ -78,10 +77,7 @@ function ProjectAccountInline({ onAddAccount }: { onAddAccount?: () => void }) {
       </div>
       {status.configuredAccount && (
         <div className={styles.hint}>
-          <T>
-            Passes this account&apos;s GH_TOKEN to processes started in this project (terminals, agents, Git, and run
-            configurations).
-          </T>
+          <T>Passes this account&apos;s GH_TOKEN to Git operations for this repository.</T>
         </div>
       )}
     </div>
@@ -236,10 +232,7 @@ function RepositorySelector({ onSignIn, connectLabel }: { onSignIn: () => void; 
           </div>
           {status.configuredAccount && (
             <div className={styles.hint}>
-              <T>
-                Passes this account&apos;s GH_TOKEN to processes started in this project (terminals, agents, Git, and
-                run configurations).
-              </T>
+              <T>Passes this account&apos;s GH_TOKEN to Git operations for this repository.</T>
             </div>
           )}
         </>

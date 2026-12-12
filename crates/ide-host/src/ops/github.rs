@@ -1,9 +1,5 @@
 //! GitHub pull requests (`ide-github`, through the `gh` CLI) for the project of the window.
 //!
-//! Runs on the project host (`Host` locally, `openidea-server` in a remote window) so remote
-//! SSH / WSL / dev-container projects use the remote host's `gh` CLI, repository, and
-//! project-scoped `GH_TOKEN`.
-
 use super::{Channel, blocking};
 use crate::Host;
 use ide_command::command;
@@ -18,9 +14,6 @@ use std::path::{Path, PathBuf};
 /// primary repository (a folder holding several repositories is not one itself).
 fn root(host: &Host, window: &str, repo: Option<PathBuf>) -> IdeResult<PathBuf> {
     let project = host.project(window)?;
-    if !project.git_enabled() {
-        return Err(IdeError::unavailable("Git integration is disabled in Settings › Version Control › Git"));
-    }
     let repos = project.repos();
     match repo {
         Some(at) => match repos.at_root(&at) {
@@ -219,8 +212,6 @@ ide_command::domain!(
 #[cfg(test)]
 mod tests {
     use super::root;
-    use crate::catalogue::TrustClass;
-    use crate::rpc::Dispatcher;
     use crate::{Host, HostConfig};
     use ide_core::error::ErrorKind;
     use ide_workspace::SettingsScope;
@@ -237,37 +228,13 @@ mod tests {
             sink_for: Box::new(|_| Arc::new(|_| {})),
             owner: |w| w,
             runtime: tokio::runtime::Handle::current(),
-            project_environment: false,
         })
-    }
-
-    #[test]
-    fn registers_github_commands_on_the_remote_rpc_dispatcher() {
-        let dispatcher = Dispatcher::standard();
-        assert_eq!(dispatcher.trust("gh_account_repos"), Some(TrustClass::OutsideRestricted));
-        for name in [
-            "gh_api",
-            "gh_availability",
-            "gh_pr_checkout",
-            "gh_pr_comment",
-            "gh_pr_create",
-            "gh_pr_list",
-            "gh_pr_prepare_diff",
-            "gh_pr_review",
-            "gh_pr_review_comments",
-            "gh_pr_view",
-        ] {
-            assert_eq!(dispatcher.trust(name), Some(TrustClass::Trusted), "{name}");
-        }
     }
 
     #[tokio::test]
     async fn authorizes_account_repos_without_a_project_and_scopes_repo_lookup_to_project() {
         let dir = tempfile::tempdir().unwrap();
         let host = test_host(dir.path());
-        assert!(host.authorize("main", TrustClass::OutsideRestricted).is_ok());
-        let err = host.authorize("main", TrustClass::Trusted).unwrap_err();
-        assert_eq!(err.kind, ErrorKind::NotFound);
 
         let proj_dir = dir.path().join("repo");
         std::fs::create_dir_all(&proj_dir).unwrap();
@@ -278,15 +245,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_gh_while_git_integration_is_off() {
+    async fn ignores_legacy_disabled_git_setting() {
         let dir = tempfile::tempdir().unwrap();
         let host = test_host(dir.path());
         let proj_dir = dir.path().join("repo");
         std::fs::create_dir_all(&proj_dir).unwrap();
         host.global_settings.set(SettingsScope::Global, "vcs.git.enabled", serde_json::json!(false)).unwrap();
         host.open_project("main", &proj_dir).unwrap();
-        let err = root(&host, "main", None).unwrap_err();
-        assert_eq!(err.kind, ErrorKind::Unavailable);
-        assert!(err.message.contains("Git integration is disabled"), "{}", err.message);
+        assert_eq!(root(&host, "main", None).unwrap(), dunce::canonicalize(proj_dir).unwrap());
     }
 }

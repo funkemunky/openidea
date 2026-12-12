@@ -3,12 +3,10 @@
  * menu, the modal Commit dialog and the non-modal Commit window defaults. Git is stubbed at the IPC layer.
  */
 import type { Locator, Page } from "@playwright/test";
-import { expect, openFromTree, stubDesktop, stubSettingsWrites, test } from "./fixtures";
+import { expect, stubDesktop, stubSettingsWrites, test } from "./fixtures";
 
 const ROOT = "/dev/acme-api";
 const FILE = "build.gradle.kts";
-/** Opened before stubbing so the file under test has no editor tab until a double-click. */
-const PRELOADED = "settings.gradle.kts";
 
 /** A repository with one modified tracked file; the diff's HEAD side is a stubbed text. */
 async function stubRepository(page: Page) {
@@ -66,7 +64,6 @@ const sourceTab = (page: Page) =>
   page.getByRole("tablist", { name: "Editor tabs" }).getByRole("tab", { name: FILE, exact: true });
 
 async function openCommitWindow(page: Page) {
-  await openFromTree(page, PRELOADED);
   await stubRepository(page);
   await stubSettingsWrites(page);
   await page.keyboard.press("Meta+k");
@@ -77,40 +74,24 @@ async function doubleClickChange(panel: Locator) {
   await panel.getByRole("tree", { name: "Changes" }).getByText(FILE, { exact: true }).dblclick();
 }
 
-async function pickDoubleClickMode(page: Page, panel: Locator, mode: string) {
-  await panel.getByRole("button", { name: "View Options" }).click();
-  await page.getByRole("menuitem", { name: "Show on Double-Click" }).hover();
-  const item = page.getByRole("menuitemcheckbox", { name: mode, exact: true });
-  await item.click();
-  await expect(item).toBeHidden();
-}
-
 test("non-modal Commit window: double-click opens the diff by default", async ({ workbench: page }) => {
   const panel = await openCommitWindow(page);
-  await expect(panel.getByRole("textbox", { name: "Commit message" })).toBeFocused();
   await doubleClickChange(panel);
   await expect(diffTab(page)).toHaveAttribute("aria-selected", "true");
   await expect(sourceTab(page)).toHaveCount(0);
 });
 
-test("Show on Double-Click → Source opens the file itself, and Follow the Interface restores the diff", async ({
-  workbench: page,
-}) => {
+test("a saved source preference still opens the Git diff", async ({ workbench: page }) => {
   const panel = await openCommitWindow(page);
-  await pickDoubleClickMode(page, panel, "Source");
-  await doubleClickChange(panel);
-  await expect(sourceTab(page)).toHaveAttribute("aria-selected", "true");
-  await expect(diffTab(page)).toHaveCount(0);
-
-  await pickDoubleClickMode(page, panel, "Follow the Interface");
+  await setCommitSetting(page, "doubleClickOpensDiff", false);
   await doubleClickChange(panel);
   await expect(diffTab(page)).toHaveAttribute("aria-selected", "true");
+  await expect(sourceTab(page)).toHaveCount(0);
 });
 
 test("modal Commit dialog: double-click opens the diff in a front window, not an editor tab", async ({
   workbench: page,
 }) => {
-  await openFromTree(page, PRELOADED);
   await stubRepository(page);
   await stubSettingsWrites(page);
   await setCommitSetting(page, "nonModal", false);
@@ -123,14 +104,12 @@ test("modal Commit dialog: double-click opens the diff in a front window, not an
   await expect(diffTab(page)).toHaveCount(0);
 });
 
-test("F4 in the changes tree opens the source file even where activation opens the diff", async ({
-  workbench: page,
-}) => {
+test("F4 in the changes tree opens the diff", async ({ workbench: page }) => {
   const panel = await openCommitWindow(page);
   await panel.getByRole("tree", { name: "Changes" }).getByText(FILE, { exact: true }).click();
   await page.keyboard.press("F4");
-  await expect(sourceTab(page)).toHaveAttribute("aria-selected", "true");
-  await expect(diffTab(page)).toHaveCount(0);
+  await expect(diffTab(page)).toHaveAttribute("aria-selected", "true");
+  await expect(sourceTab(page)).toHaveCount(0);
 });
 
 test("modal Commit dialog shows the selected file's diff below the message, and Preview Diff hides it", async ({

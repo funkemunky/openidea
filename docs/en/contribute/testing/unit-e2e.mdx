@@ -58,7 +58,7 @@ pnpm e2e e2e/editor.spec.ts                # one file
 pnpm e2e -g "opens a file"                 # by test name
 ```
 
-- Specs are `e2e/*.spec.ts`. Import `test` and `expect` from `e2e/fixtures.ts`; its `workbench` fixture opens the sample project (`acme-api`) and helpers like `openFromTree` and `doubleShift` cover common steps.
+- Specs are `e2e/*.spec.ts`. Import `test` and `expect` from `e2e/fixtures.ts`; its `workbench` fixture opens the sample project (`acme-api`) and `openChangedFile` opens a changed file in the Git diff viewer.
 - Specs use the macOS keymap (`Meta+…`) on every OS; the fixture forces it.
 - To exercise code paths that need a desktop backend, `stubDesktop(page)` switches the page to desktop mode over a stub: you register handlers per command name (`window.__ipc.handlers.lsp_goto = …`), push values into a `Channel` with `send`, and emit `IdeEvent`s with `emit`. Unhandled commands fail as `unavailable`. `ipcCalls(page, cmd)` returns the calls made.
 - Standalone pages for focused component tests are `e2e/*.html` + `e2e/*.fixture.ts`.

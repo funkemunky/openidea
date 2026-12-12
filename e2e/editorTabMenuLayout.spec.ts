@@ -1,14 +1,19 @@
-import { expect, openFromTree, test } from "./fixtures";
+import { expect, openChangedFile, test } from "./fixtures";
 
 test("file tab actions are grouped around the tab the menu was opened from", async ({ workbench: page }) => {
-  await page.setViewportSize({ width: 720, height: 480 });
-  await openFromTree(page, "build.gradle.kts");
-  await openFromTree(page, "settings.gradle.kts");
-  await openFromTree(page, "README.md");
+  for (const name of ["build.gradle.kts", "settings.gradle.kts", "README.md"]) {
+    await openChangedFile(page, name);
+    const tab = page.getByRole("tab", { name });
+    await tab.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Pin Tab", exact: true }).click();
+    await tab.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Unpin Tab", exact: true }).click();
+  }
 
+  await page.setViewportSize({ width: 720, height: 480 });
   const tabs = page.getByRole("tablist", { name: "Editor tabs" });
-  const target = tabs.getByRole("tab", { name: "settings.gradle.kts", exact: true });
-  const active = tabs.getByRole("tab", { name: "README.md", exact: true });
+  const target = tabs.getByRole("tab", { name: /settings\.gradle\.kts/ });
+  const active = tabs.getByRole("tab", { name: /README\.md/ });
   const menu = page.getByRole("menu", { name: "Context menu" });
   await target.click({ button: "right" });
   await expect(menu).toBeVisible();
@@ -35,7 +40,7 @@ test("file tab actions are grouped around the tab the menu was opened from", asy
     ["File Color"],
     ["Copy Path/Reference…"],
     ["Split Right", "Split and Move Right", "Split Down", "Split and Move Down"],
-    ["Pin Tab", "Open in New Window", "Configure Editor Tabs…"],
+    ["Pin Tab", "Configure Editor Tabs…"],
   ]);
   await expect(menu.locator("xpath=ancestor::*[@data-popup][1]")).toBeInViewport({ ratio: 1 });
   await expect(menu.getByRole("menuitem", { name: "Close Tabs to the Left" })).toBeEnabled();
@@ -45,17 +50,23 @@ test("file tab actions are grouped around the tab the menu was opened from", asy
   await menu.getByRole("menuitem", { name: "Split and Move Right" }).click();
   await expect(menu).toHaveCount(0);
   await expect(tabs).toHaveCount(2);
-  await expect(tabs.first().getByRole("tab", { name: "settings.gradle.kts", exact: true })).toHaveCount(0);
-  await expect(tabs.last().getByRole("tab", { name: "settings.gradle.kts", exact: true })).toHaveAttribute(
+  await expect(tabs.first().getByRole("tab", { name: /settings\.gradle\.kts/ })).toHaveCount(0);
+  await expect(tabs.last().getByRole("tab", { name: /settings\.gradle\.kts/ })).toHaveAttribute(
     "aria-selected",
     "true",
   );
 
-  await tabs.last().getByRole("tab", { name: "settings.gradle.kts", exact: true }).click({ button: "right" });
+  await tabs
+    .last()
+    .getByRole("tab", { name: /settings\.gradle\.kts/ })
+    .click({ button: "right" });
   await expect(menu.getByRole("menuitem", { name: "Move to Opposite Group" })).toBeEnabled();
   await expect(menu.getByRole("menuitem", { name: "Close Other Tabs" })).toBeDisabled();
   await menu.getByRole("menuitem", { name: "Pin Tab", exact: true }).click();
-  await tabs.last().getByRole("tab", { name: "settings.gradle.kts Pinned", exact: true }).click({ button: "right" });
+  await tabs
+    .last()
+    .getByRole("tab", { name: /settings\.gradle\.kts.*Pinned/ })
+    .click({ button: "right" });
   await expect(menu.getByRole("menuitem", { name: "Unpin Tab", exact: true })).toBeEnabled();
   await expect(menu.getByRole("menuitem", { name: "Close All but Pinned" })).toBeEnabled();
 });

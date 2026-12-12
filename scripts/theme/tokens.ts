@@ -131,7 +131,7 @@ export function tokenSets(groups: readonly TokenGroup[]): { ui: string[]; scheme
 const cell = (v: string) => "`" + v.replace(/\|/g, "\\|") + "`";
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** Markdown token reference (one table per group) for plugins/themes.md. */
+/** Markdown token reference (one table per group) for THEME_TOKENS.md. */
 export function referenceMarkdown(groups: readonly TokenGroup[]): string {
   const { ui, scheme } = tokenSets(groups);
   const parts = [
@@ -159,34 +159,4 @@ export function withReference(doc: string, reference: string): string {
   const end = doc.indexOf(REFERENCE_END);
   if (begin < 0 || end < begin) throw new Error("token reference markers not found");
   return `${doc.slice(0, begin + REFERENCE_BEGIN.length)}\n\n${reference}\n\n${doc.slice(end)}`;
-}
-
-/** JSON with `//` and `/* *\/` comments removed outside strings (as the plugin host accepts). */
-export function stripJsonComments(src: string): string {
-  let out = "";
-  let inStr = false;
-  let escaped = false;
-  for (let i = 0; i < src.length; i++) {
-    const c = src[i]!;
-    if (inStr) {
-      out += c;
-      if (escaped) escaped = false;
-      else if (c === "\\") escaped = true;
-      else if (c === '"') inStr = false;
-      continue;
-    }
-    if (c === "/" && src[i + 1] === "/") {
-      const nl = src.indexOf("\n", i);
-      if (nl < 0) break;
-      i = nl - 1;
-    } else if (c === "/" && src[i + 1] === "*") {
-      const end = src.indexOf("*/", i + 2);
-      out += src.slice(i, end < 0 ? src.length : end).replace(/[^\n]/g, "") + " ";
-      i = end < 0 ? src.length : end + 1;
-    } else {
-      inStr = c === '"';
-      out += c;
-    }
-  }
-  return out;
 }

@@ -25,7 +25,6 @@ describe("diffBlameTarget", () => {
     for (const side of [
       { type: "file", path: "/p/B.java" },
       { type: "text", text: "x", label: "Clipboard" },
-      { type: "history", id: "1", label: "Local History" },
     ] as const)
       expect(diffBlameTarget(side, "/p/A.java", true)).toBeNull();
     expect(diffBlameTarget({ type: "worktree" }, "/p/A.java", false)).toBeNull();

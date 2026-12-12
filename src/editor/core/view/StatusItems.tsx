@@ -1,47 +1,44 @@
+import type { OutlineItem } from "@/editor/core/outlineTypes";
 /** Status bar widgets of the active text editor (design footer). */
-import { Fragment, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef } from "react";
-import clsx from "clsx";
-import { useShallow } from "zustand/react/shallow";
 import { executeAction } from "@/platform/actions";
+import { ENCODING_CHOICES, useEditorPrefs } from "@/platform/editorSettings";
+import { BUNDLED_MONO_FAMILY, monoFontFamily } from "@/platform/fonts";
+import { tx, useTx } from "@/platform/i18n";
 import { shortcutLabel } from "@/platform/keymap";
 import { basename, dirname, projectFolder, relativePath, useProject } from "@/platform/project";
-import type { LineEnding, OutlineItem } from "@/platform/ipc";
 import {
+  gitRevisionOf,
+  invalidateVirtualDocument,
+  isUntitledUri,
+  isVirtualUri,
+  untitledTitle,
+} from "@/platform/virtualDocs";
+import {
+  badgeKind,
   BarButton,
   Button,
   Dialog,
+  fileIconName,
   Icon,
-  Menu,
   Popup,
+  revealHorizontally,
   SelectListbox,
   showContextMenu,
-  badgeKind,
-  fileIconName,
-  revealHorizontally,
 } from "@/ui";
+import { useFilePresentation } from "@/ui/filePresentation";
 import { notifications, projectItemMenu, useProjectViewLead } from "@/workbench/contributions";
 import { useDistractionFree } from "@/workbench/distractionFree";
-import { useFilePresentation } from "@/ui/filePresentation";
-import { ENCODING_CHOICES, useEditorPrefs } from "@/platform/editorSettings";
-import { BUNDLED_MONO_FAMILY, monoFontFamily } from "@/platform/fonts";
-import {
-  gitRevisionOf,
-  isUntitledUri,
-  isVirtualUri,
-  invalidateVirtualDocument,
-  untitledTitle,
-} from "@/platform/virtualDocs";
-import { editorController, isTextInput, useEditorStatus, useGotoLine, useTabs } from "../controller";
+import clsx from "clsx";
+import { Fragment, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useBreadcrumbOverrides } from "../breadcrumbs";
-import { setLineSeparators } from "../fileAttributes";
-import { languageInfo } from "../cm/languages";
+import { editorController, isTextInput, useEditorStatus, useGotoLine, useTabs } from "../controller";
 import { useDocMeta, useOutline, type DocMeta } from "../model/document";
-import { symbolChain } from "./outline";
+import styles from "./EditorArea.module.css";
+import type { NavSegment } from "./navBar";
 import { siblingSegment } from "./navBar";
 import { NavChildrenPopup, revealNavFolder } from "./NavBarPopup";
-import type { NavSegment } from "./navBar";
-import styles from "./EditorArea.module.css";
-import { tx, useTx } from "@/platform/i18n";
+import { symbolChain } from "./outline";
 
 function useActiveMeta() {
   const path = useEditorStatus((s) => s.status?.path ?? null);
@@ -376,11 +373,6 @@ export function Breadcrumbs({ className, inStatusBar = false }: { className?: st
   return <CrumbNav segments={segments} className={className ?? styles.status} inStatusBar={inStatusBar} />;
 }
 
-/** The status bar instance of the navigation bar; renders only for `statusBar`. */
-export function StatusBarBreadcrumbs() {
-  return <Breadcrumbs className={`${styles.status} ${styles.statusCrumbs}`} inStatusBar />;
-}
-
 /**
  * Settings › Editor › General › Breadcrumbs: the code structure at the caret
  * (class › method …) above or below the editor of `tabId`.
@@ -483,51 +475,6 @@ export function CaretStatus() {
     >
       {text}
     </BarButton>
-  );
-}
-
-const EOL_LABEL: Record<LineEnding, string> = { lf: "LF", crLf: "CRLF", cr: "CR" };
-const EOL_CHOICES: { id: LineEnding; label: string }[] = [
-  { id: "crLf", label: "Windows (\\r\\n)" },
-  { id: "lf", label: "Unix and macOS (\\n)" },
-  { id: "cr", label: "Classic Mac OS (\\r)" },
-];
-
-export function LineEndingStatus() {
-  const meta = useActiveMeta();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLButtonElement>(null);
-  if (!meta) return null;
-  const choose = (le: LineEnding) => {
-    const model = editorController().manager.get(meta.path);
-    if (model) void setLineSeparators(model, le);
-  };
-  return (
-    <>
-      <BarButton
-        ref={ref}
-        tooltip="Line Separator"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        disabled={meta.readOnly}
-      >
-        {EOL_LABEL[meta.lineEnding]}
-      </BarButton>
-      <Menu
-        open={open}
-        onClose={() => setOpen(false)}
-        anchor={ref}
-        placement="top-end"
-        title="Line Separator"
-        items={EOL_CHOICES.map(({ id, label }) => ({
-          id,
-          label,
-          checked: meta.lineEnding === id ? true : undefined,
-          run: () => choose(id),
-        }))}
-      />
-    </>
   );
 }
 
@@ -689,78 +636,5 @@ function EncodingPicker({ meta }: { meta: DocMeta }) {
         </Dialog>
       )}
     </>
-  );
-}
-
-/** Indentation widget: per-file override, or open the Code Style settings. */
-export function IndentStatus() {
-  const meta = useActiveMeta();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLButtonElement>(null);
-  if (!meta) return null;
-  const { tabSize, insertSpaces } = meta.indent;
-  const language = languageInfo(meta.language)?.name;
-  const title = language ? tx`${language} Code Style` : tx("Code Style");
-  const spaces = (width: number) => (width === 1 ? tx`${width} space` : tx`${width} spaces`);
-  const tabs = tx`Tab (${tabSize})`;
-  const widths = [...new Set(insertSpaces ? [2, 4, 8, tabSize] : [2, 4, 8])].sort((a, b) => a - b);
-  const label = insertSpaces ? spaces(tabSize) : tabs;
-  const set = (indent: { tabSize: number; insertSpaces: boolean }) =>
-    editorController().manager.setIndent(meta.path, indent);
-  const choice = (id: string, text: string, indent: { tabSize: number; insertSpaces: boolean }) => ({
-    id,
-    label: text,
-    checked: indent.tabSize === tabSize && indent.insertSpaces === insertSpaces,
-    run: () => set(indent),
-  });
-  return (
-    <>
-      <BarButton
-        ref={ref}
-        tooltip="Indentation"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        {label}
-      </BarButton>
-      <Menu
-        open={open}
-        onClose={() => setOpen(false)}
-        anchor={ref}
-        placement="top-end"
-        title={title}
-        aria-label="Indentation"
-        items={[
-          ...widths.map((width) => choice(`s${width}`, spaces(width), { tabSize: width, insertSpaces: true })),
-          choice("tab", tabs, { tabSize, insertSpaces: false }),
-          { kind: "separator" },
-          {
-            id: "configure",
-            label: "Configure Indents…",
-            run: () => void executeAction("file.settings", "editor.codeStyle"),
-          },
-        ]}
-      />
-    </>
-  );
-}
-
-/** IDEA's read-only attribute widget: the lock toggles the file's writable bit (asking first). */
-export function ReadOnlyStatus() {
-  const meta = useActiveMeta();
-  if (!meta || isVirtualUri(meta.path) || meta.banner === "binary" || meta.banner === "tooLarge") return null;
-  const label = meta.readOnly ? "Make file writable" : "Make file read-only";
-  return (
-    <BarButton
-      tooltip={label}
-      aria-label={label}
-      aria-pressed={meta.readOnly}
-      onClick={() => void executeAction("file.toggleReadOnly")}
-    >
-      <span className={styles.lock}>
-        <Icon name={meta.readOnly ? "lock" : "unlock"} size={14} />
-      </span>
-    </BarButton>
   );
 }

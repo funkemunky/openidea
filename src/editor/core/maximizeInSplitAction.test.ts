@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { executeAction, getAction } from "@/platform/actions";
-import { resolveActionId } from "@/features/vim/rc";
 import { registerEditorActions } from "./actions";
 import { editorController, useTabs } from "./controller";
 import { initialTabsState, nodeId, type LayoutNode } from "./model/tabs";
@@ -68,7 +67,6 @@ describe("Window › Editor Tabs › Maximize Editor / Normalize Splits", () => 
       category: "Window",
       when: "editorSplit",
     });
-    expect(resolveActionId("MaximizeEditorInSplit")).toBe("editor.maximizeInSplit");
   });
 
   it("maximizes the active group, then normalizes; the tab menu names the next step", async () => {

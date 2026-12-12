@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { _setFocusedCellEditor } from "@/editor/api";
-import { matchActions } from "@/features/search/everywhere/model";
-import { allActions, executeAction, getAction } from "@/platform/actions";
+import { executeAction, getAction } from "@/platform/actions";
 import { useContextKeys } from "@/platform/context";
 import { _resetI18nForTests, setLocale } from "@/platform/i18n";
 import { IDEA_ACTIONS } from "@/platform/ideaActions";
@@ -32,9 +31,6 @@ describe("Transpose action", () => {
   it("is discoverable as Transpose in Editor Actions", () => {
     expect(getAction("code.transpose")).toMatchObject({ title: "Transpose", category: "Editor Actions" });
     expect(getAction("code.transpose")?.hidden).not.toBe(true);
-    expect(
-      matchActions(allActions(), "Transpose", { isEnabled: () => true, recent: [] }).map((item) => item.id),
-    ).toContain("code.transpose");
   });
 
   it("maps EditorTranspose without adding a default shortcut", () => {
@@ -60,8 +56,5 @@ describe("Transpose action", () => {
   ])("has a searchable %s title", async (locale, title) => {
     await setLocale(locale);
     expect(getAction("code.transpose")?.title).toBe(title);
-    expect(matchActions(allActions(), title, { isEnabled: () => true, recent: [] }).map((item) => item.id)).toContain(
-      "code.transpose",
-    );
   });
 });

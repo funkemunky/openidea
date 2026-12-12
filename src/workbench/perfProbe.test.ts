@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { emitLocalIdeEvent } from "@/platform/ipc";
 import { installDiagnosticsEvents, setFileDiagnostics } from "@/editor/lsp/diagnostics";
 import { installPerfProbe, type PerfProbe } from "@/workbench/perfProbe";
+import * as logStore from "@/features/vcs/logStore";
 import type * as EditorApi from "@/editor/api";
 import type * as Contributions from "@/workbench/contributions";
 
@@ -59,4 +60,17 @@ test("the probe acknowledges only a fresh empty publication in the current tempo
   expect(probe.diagnosticsPublished(second)).toBe(false);
   fixture.active = { ctx: { path: "/p/other.java", doc: 99 } };
   expect(probe.diagnosticsPublished(second)).toBe(false);
+});
+
+test("installing a fake Git log reloads the already visible log", () => {
+  disposeProbe = installPerfProbe();
+  const probe = (window as unknown as { __openideaPerf: PerfProbe }).__openideaPerf;
+  const reload = vi.spyOn(logStore, "reloadLog").mockResolvedValue();
+  try {
+    probe.fakeGitLog(10);
+    expect(reload).toHaveBeenCalledOnce();
+  } finally {
+    probe.fakeGitLog(0);
+    reload.mockRestore();
+  }
 });

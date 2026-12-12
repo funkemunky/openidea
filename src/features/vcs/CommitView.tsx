@@ -39,8 +39,6 @@ import { executeAction } from "@/platform/actions";
 import { fontWeightOf } from "@/platform/editorSettings";
 import { resolveMonoFont } from "@/platform/fonts";
 import { basename, dirname, useProject } from "@/platform/project";
-import { useProjectPresentation } from "@/platform/projectPresentation";
-import { useRemote } from "@/platform/remote";
 import {
   isTestFile,
   useDetectedRoots,
@@ -104,7 +102,6 @@ import {
 } from "./changes";
 import { amendPreviewNode } from "./amendPreview";
 import { AmendTargetMenu } from "./AmendTargetMenu";
-import { useChangeModules } from "./changeModules";
 import { changeTreeKey, loadCollapsed, saveCollapsed } from "./changeTreeState";
 import { commitChanges, deleteFiles } from "./changeOps";
 import { CommitOptionsPopup } from "./CommitOptions";
@@ -141,7 +138,6 @@ import {
   setDialogDiffPreview,
   setDiffPreview,
   setGroupByDir,
-  setGroupByModule,
   setGroupByRepo,
   setGroupByStaging,
   setShowUnversionedSeparately,
@@ -161,7 +157,6 @@ import {
   diffInput,
   openDiff,
   openVcsDiff,
-  opensDiffOnActivate,
   type DiffData,
 } from "./diffInput";
 import { DiffEditor } from "./DiffEditor";
@@ -179,21 +174,10 @@ import { OperationBanner } from "./operations";
 import { UnavailableReposBanner } from "./UnavailableReposBanner";
 import { runOp } from "./ops";
 import { ShelfPanel, loadShelves, useShelf } from "./shelf";
-import {
-  annotateLabel,
-  existsOnDisk,
-  localChangesMayBeAside,
-  refreshNow,
-  repoOf,
-  useAnyGit,
-  useVcs,
-  vcsKindOf,
-} from "./store";
-import { svnIgnoreSubmenuItems } from "./svnWcOps";
+import { existsOnDisk, localChangesMayBeAside, refreshNow, useAnyGit, useVcs } from "./store";
 import { useCommitTargetsGit } from "./commitSelection";
 import { RepoColor } from "./RepoColor";
 import { StashesPanel } from "./StashesPanel";
-import { saveVcsSetting } from "./settingsUi";
 import { TOGGLE_IGNORED_FILES, useIgnoredFiles } from "./ignoredFiles";
 import { commitLegend, type LegendChunk } from "./commitLegend";
 import styles from "./CommitView.module.css";
@@ -319,16 +303,12 @@ const bottomLeft = (el: HTMLElement) => {
 /**
  * Activates a change (Enter, double-click, Show Diff); F7 continues through the other
  * files of its group, in tree order (Enter and double-click: of the whole tree, on into the
- * unversioned files, as IDEA's Commit diff preview). Enter and double-click follow IDEA's Show on
- * Double-Click (opensDiffOnActivate): the source file, or the diff where the commit
- * interface puts it (openVcsDiff: a preview editor tab, or under the modal interface the
- * front diff window, behind the modal Commit dialog, #1863). `forceDiff` is Show Diff and
- * the Commit dialog's own activation, which always show the diff in front.
+ * unversioned files. The commit dialog opens the diff in front of the dialog.
  */
 function openNode(n: ChangeNode, roots: readonly ChangeNode[], forceDiff = false) {
   if (n.type !== "file" || !n.path) return;
-  if (n.group === "ignored" || (!forceDiff && !n.historicalDiff && !opensDiffOnActivate())) {
-    jumpToChangeSource(n);
+  if (n.group === "ignored") {
+    void executeAction("project.revealInFinder", n.path);
     return;
   }
   void openVcsDiff((forceDiff || n.historicalDiff ? changeNodeDiffData : changeTreeDiffData)(roots, n), {
@@ -345,38 +325,6 @@ function ignoredFileCount(files: readonly FileStatus[]): string {
   const entries = count ? [fileCount(count)] : [];
   if (folders) entries.push(folders === 1 ? tx`${folders} folder` : tx`${folders} folders`);
   return entries.join(" · ");
-}
-
-function jumpToChangeSource(node: ChangeNode) {
-  if (!node.path || node.kind === "deleted") return;
-  if (ignoredDirectory(node)) void executeAction("project.revealInFinder", node.path);
-  else if (node.files[0]?.dir) return;
-  else if (node.group === "staged") void executeAction("vcs.showStagedVersion", node.path);
-  else void editorService().openFile(node.path, { focus: true });
-}
-
-/** The setting behind Show on Double-Click (`None` follows the commit interface). */
-export const DOUBLE_CLICK_KEY = "vcs.commit.doubleClickOpensDiff";
-
-/**
- * IDEA's Show on Double-Click: the change lists' View Options items. An unset value
- * (Follow the Interface) is written as `null`, which removes the key from the settings.
- */
-export function doubleClickMenu(value: boolean | null | undefined): MenuItem[] {
-  const on = value ?? null;
-  const set = (v: boolean | null) => () => void saveVcsSetting(DOUBLE_CLICK_KEY, v);
-  return [
-    { kind: "separator" },
-    {
-      label: tx("Show on Double-Click"),
-      submenu: [
-        { label: tx("Follow the Interface"), checked: on === null, run: set(null) },
-        { kind: "separator" },
-        { label: tx("Diff"), checked: on === true, run: set(true) },
-        { label: tx("Source"), checked: on === false, run: set(false) },
-      ],
-    },
-  ];
 }
 
 /** Context menu of a change list's header: the list's own actions, then the bulk ones on its files. */
@@ -500,11 +448,7 @@ export function nodeMenu(
   if (nodes.some((node) => node.group === "ignored")) {
     const items: MenuItem[] = [];
     if (first?.path) {
-      if (ignoredDirectory(first)) {
-        items.push({ kind: "action", action: "project.revealInFinder", arg: first.path });
-      } else {
-        items.push({ label: "Jump to Source", icon: "external-link", run: () => jumpToChangeSource(first) });
-      }
+      items.push({ kind: "action", action: "project.revealInFinder", arg: first.path });
     }
     if (openInAssociatedApp && associatedPaths.length) items.push(openInAssociatedApp);
     if (deletable.length) {
@@ -518,8 +462,7 @@ export function nodeMenu(
   }
   const untracked = files.filter((f) => f.unstaged === "untracked");
   const toIgnore = ignoreTargets(nodes, repos);
-  const svnToIgnore = toIgnore.filter((p) => vcsKindOf(repoOf(p)) === "subversion");
-  const gitToIgnore = toIgnore.filter((p) => vcsKindOf(repoOf(p)) !== "subversion");
+  const gitToIgnore = toIgnore;
   const conflicted = files.filter((f) => f.unstaged === "conflicted");
   const rollbackPaths = staging ? unstagedSelection(nodes).map((file) => file.path) : paths;
   const stageFiles = (
@@ -586,14 +529,6 @@ export function nodeMenu(
               { kind: "action" as const, action: "vcs.ignoreShared", arg: gitToIgnore, label: ".gitignore" },
               { kind: "action" as const, action: "vcs.ignoreLocal", arg: gitToIgnore, label: ".git/info/exclude" },
             ],
-          },
-        ]
-      : []),
-    ...(svnToIgnore.length
-      ? [
-          {
-            label: "Ignore in Subversion (svn:ignore)",
-            submenu: svnIgnoreSubmenuItems(svnToIgnore),
           },
         ]
       : []),
@@ -671,13 +606,6 @@ export function nodeMenu(
     ...(staging && files.some((file) => file.unstaged !== "ignored" && file.staged !== "ignored")
       ? [{ kind: "action" as const, action: SHOW_THREE_SIDE_DIFF, arg: paths }]
       : []),
-    {
-      label: "Jump to Source",
-      icon: "external-link",
-      shortcut: "F4",
-      disabled: !first?.path || first.kind === "deleted" || !!first.files[0]?.dir,
-      run: () => first && jumpToChangeSource(first),
-    },
     ...(openInAssociatedApp ? [openInAssociatedApp] : []),
     { label: "Copy Path", icon: "copy", run: () => copyChangePaths(nodes, "absolute") },
     { label: "Copy File Name", icon: "copy", run: () => copyChangePaths(nodes, "name") },
@@ -695,8 +623,6 @@ export function nodeMenu(
       disabled: !first?.path,
       run: () => void executeAction("vcs.showLog", { path: first?.path }),
     },
-    { kind: "action", action: "vcs.localHistory", arg: first?.path },
-    { kind: "action", action: "vcs.annotate", arg: first?.path, label: annotateLabel(first?.path) },
     { kind: "separator" },
     { label: vcsMenuLabel(paths), submenu: gitMenuItems({ paths, file: singleFile }) },
     ...(contributed.length ? [{ kind: "separator" as const }, ...contributed] : []),
@@ -861,7 +787,7 @@ function ChangesPanel() {
             <ChangesTree mode="commit" amended={amended} />
           </SplitPanel>
           <SplitHandle />
-          <SplitPanel id="message" defaultSize="38%" minSize="120px">
+          <SplitPanel id="message" defaultSize="38%" minSize="200px">
             <CommitPanel included={included} />
           </SplitPanel>
         </SplitGroup>
@@ -942,8 +868,7 @@ export function LocalChangesView() {
  */
 export function ChangesTree(props: ChangesTreeProps) {
   const root = useProject((s) => s.project?.root ?? null);
-  const target = useRemote((s) => s.session?.target ?? null);
-  const storageKey = changeTreeKey(root, props.mode, target);
+  const storageKey = changeTreeKey(root, props.mode);
   return <ChangesTreeContent key={storageKey ?? props.mode} {...props} storageKey={storageKey} />;
 }
 
@@ -965,11 +890,9 @@ function ChangesTreeContent({ mode, amended, storageKey }: ChangesTreeProps & { 
   const ignored = useIgnoredFiles(root, staging && showIgnored);
   const groupByStaging = useCommit((s) => s.groupByStaging) || staging;
   const groupByRepo = useCommit((s) => s.groupByRepo);
-  const groupByModule = useCommit((s) => s.groupByModule);
   const showUnversionedSeparately = useCommit((s) => showsUnversionedSeparately(s, staging));
   const diffPreview = useCommit((s) => s.diffPreview);
   const commitDiffPreview = useCommit((s) => (mode === "dialog" ? s.dialogDiffPreview : s.commitDiffPreview));
-  const doubleClickOpensDiff = useWorkflowSettings((s) => s.vcs.commit.doubleClickOpensDiff);
   const changelists = useChangelists((s) => s.state);
   // The Commit Changes dialog shows the changelist chosen above it, and the unversioned files.
   const dialogList = useCommit((s) => (mode === "dialog" ? s.dialogList : null));
@@ -1012,10 +935,8 @@ function ChangesTreeContent({ mode, amended, storageKey }: ChangesTreeProps & { 
     saveCollapsed(storageKey, collapsed);
   }, [collapsed, storageKey]);
   const projectRoots = useEffectiveRoots();
-  const changeModules = useChangeModules();
   const detectedRoots = useDetectedRoots();
   const attachedProjects = useProjectRoots((s) => (s.root === projectRoot ? s.attached : EMPTY_ATTACHED));
-  const buildPresentation = useProjectPresentation();
   const roots = useMemo(() => {
     const changes = buildChangeTree(
       shown,
@@ -1028,8 +949,6 @@ function ChangesTreeContent({ mode, amended, storageKey }: ChangesTreeProps & { 
       groupByRepo,
       showUnversionedSeparately,
       ignored?.files,
-      changeModules,
-      groupByModule,
       (path) => hasIndex(path, { roots: repos, kinds }),
     );
     return amended ? [amended, ...changes] : changes;
@@ -1044,8 +963,6 @@ function ChangesTreeContent({ mode, amended, storageKey }: ChangesTreeProps & { 
     groupByRepo,
     showUnversionedSeparately,
     ignored,
-    changeModules,
-    groupByModule,
     amended,
     kinds,
   ]);
@@ -1223,9 +1140,6 @@ function ChangesTreeContent({ mode, amended, storageKey }: ChangesTreeProps & { 
                 ...(repos.length > 1
                   ? [{ label: "Repository", checked: groupByRepo, run: () => setGroupByRepo(!groupByRepo) }]
                   : []),
-                ...(changeModules.length > 0
-                  ? [{ label: "Module", checked: groupByModule, run: () => setGroupByModule(!groupByModule) }]
-                  : []),
                 ...(staging
                   ? []
                   : [
@@ -1248,8 +1162,6 @@ function ChangesTreeContent({ mode, amended, storageKey }: ChangesTreeProps & { 
                       { label: "Show Diff Preview", checked: diffPreview, run: () => setDiffPreview(!diffPreview) },
                     ]
                   : []),
-                // Not in the Commit dialog, whose files always open as source.
-                ...(mode === "dialog" ? [] : doubleClickMenu(doubleClickOpensDiff)),
               ])
             }
           />
@@ -1384,20 +1296,8 @@ function ChangesTreeContent({ mode, amended, storageKey }: ChangesTreeProps & { 
           }}
           onActivate={(n) => openNode(n, roots, mode === "dialog")}
           onJumpToSource={async (n) => {
-            if (n.group === "ignored") {
-              if (n.type === "file") jumpToChangeSource(n);
-              return;
-            }
-            if (n.type === "group") {
-              const files = n.files.filter((f) => onDisk(f) && !f.dir && !f.path.endsWith("/"));
-              for (const [i, file] of files.entries()) {
-                // oxlint-disable-next-line no-await-in-loop -- tabs open in group order and only the last file may take focus
-                await editorService().openFile(file.path, { focus: i === files.length - 1 });
-              }
-              return;
-            }
             const file = n.type === "file" ? n : selectedNodes().find((x) => x.type === "file");
-            if (file) jumpToChangeSource(file);
+            if (file) openNode(file, roots, true);
           }}
           onContextMenu={(node, sel, e: MouseEvent) => {
             if (!node) return;
@@ -1522,8 +1422,6 @@ function ChangesTreeContent({ mode, amended, storageKey }: ChangesTreeProps & { 
                       className={clsx(styles.icon, n.warning && styles.committerWarning)}
                     />
                   ))
-                ) : n.module ? (
-                  <Icon name="module" size={16} className={styles.icon} />
                 ) : n.repository ? (
                   <RepoColor
                     root={n.repository}
@@ -1541,7 +1439,6 @@ function ChangesTreeContent({ mode, amended, storageKey }: ChangesTreeProps & { 
                             roots: projectRoots,
                             detected: detectedRoots,
                             attached: attachedProjects,
-                            build: buildPresentation,
                             expanded: n.type === "dir" && st.expanded,
                           })
                         : n.type === "dir" && st.expanded
@@ -1659,7 +1556,7 @@ export function useCommitRunner(included: number, onCommitted?: () => void): Com
   const run = async (push: boolean, rebaseFixup = false) => {
     if (!hasAvailableRepo || useCommit.getState().operation) return;
     const fixup = rebaseFixup ? pendingFixup(useCommit.getState().message, useCommit.getState().fixupTarget) : null;
-    const committed = await commitChanges(() => setEmptyError(true), { requireSyncChecks: push || rebaseFixup });
+    const committed = await commitChanges(() => setEmptyError(true));
     if (!committed) return;
     onCommitted?.();
     if (fixup && !committed.some((entry) => entry.continuedApply)) void rebaseAfterFixup(fixup);

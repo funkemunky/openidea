@@ -174,33 +174,20 @@ describe("t / locales", () => {
     expect(txTemplate("Push failed")).toBe("Push failed");
     await setLocale("zh");
     expect(txTemplate("ruff is not installed")).toBe("ruff 未安装");
-    expect(txTemplate("Language server 'gopls' is not installed")).toBe("语言服务器 'gopls' 未安装");
     expect(txTemplate("Retry failed")).toBe(`${tx("Retry")}失败`);
     expect(txTemplate("Sync with OS")).toBe("与操作系统同步");
     expect(txTemplate("Something else entirely")).toBe("Something else entirely");
-    expect(
-      txTemplate(
-        "The PHP language server can't rename this symbol; renaming only the plugin's indexed names would leave it half renamed",
-      ),
-    ).toBe("语言服务器无法重命名此符号（PHP）；仅重命名插件索引的名称会导致重命名不完整");
-    expect(
-      txTemplate(
-        "The Ruby language server can't rename this symbol; renaming only the plugin's indexed names would leave it half renamed",
-      ),
-    ).toBe("语言服务器无法重命名此符号（Ruby 语言）；仅重命名插件索引的名称会导致重命名不完整");
+    expect(txTemplate("Drop stash@{0}? This cannot be undone.")).toBe("是否丢弃 stash@{0}？此操作无法撤消。");
   });
 
   it("matches a count placeholder only with a number", async () => {
     await setLocale("zh");
-    expect(txTemplate("12 found")).toBe("找到 12 项");
-    expect(txTemplate("Nothing like this found")).toBe("Nothing like this found");
-    expect(txTemplate("No implementations found")).toBe("未找到实现");
+    expect(txTemplate("12 files resolved")).toBe("已解决 12 个文件的冲突");
+    expect(txTemplate("Many files resolved")).toBe("Many files 已解决");
   });
 
   it("keeps known text a locale lacks in English rather than matching it with a template", async () => {
     await setLocale("zh-TW");
-    const rearrange = "Nothing to rearrange: members are in order, or moving them could change the class";
-    expect(txTemplate(rearrange)).toBe(rearrange);
     expect(txTemplate("Nothing to put in a gist")).toBe("Nothing to put in a gist");
     // Also when a `tx` tag has built the same text.
     expect(tx`${txPart("Amend commit")} failed`).toBe("Amend commit失敗");
@@ -213,26 +200,26 @@ describe("t / locales", () => {
   it("translates text built by the tx tag, again after the locale changes", async () => {
     await setLocale("en");
     const name = "orders";
-    const built = tx`Run '${name}'`;
-    expect(built).toBe("Run 'orders'");
+    const built = tx`${name} failed`;
+    expect(built).toBe("orders failed");
     expect(tx`Unknown ${name} text`).toBe("Unknown orders text");
     await setLocale("zh");
     // Built before the catalog loaded: primitives passing it through `tx` translate it.
-    expect(tx(built)).toBe("运行 'orders'");
-    expect(txTemplate(built)).toBe("运行 'orders'");
-    const zh = tx`Run '${name}'`;
-    expect(zh).toBe("运行 'orders'");
+    expect(tx(built)).toBe("orders失败");
+    expect(txTemplate(built)).toBe("orders失败");
+    const zh = tx`${name} failed`;
+    expect(zh).toBe("orders失败");
     // Values are inserted as written, even when the catalog has an entry for them…
-    expect(tx`Rename directory '${"tasks"}' and its usages to:`).toBe("将目录“tasks”及其用法重命名为：");
-    expect(tx`Run '${"Retry"}'`).toBe("运行 'Retry'");
+    expect(tx`${"tasks"} failed`).toBe("tasks失败");
+    expect(tx`${"Retry"} failed`).toBe("Retry失败");
     // …unless they are marked as UI text, which is translated again after a locale change.
-    const marked = tx`Run '${txPart("Retry")}'`;
-    expect(marked).toBe(`运行 '${tx("Retry")}'`);
+    const marked = tx`${txPart("Retry")} failed`;
+    expect(marked).toBe(`${tx("Retry")}失败`);
     // Values are inserted as they are, braces included.
     expect(tx`Drop ${"stash@{0}"}? This cannot be undone.`).toBe("是否丢弃 stash@{0}？此操作无法撤消。");
     await setLocale("en");
-    expect(tx(zh)).toBe("Run 'orders'");
-    expect(tx(marked)).toBe("Run 'Retry'");
+    expect(tx(zh)).toBe("orders failed");
+    expect(tx(marked)).toBe("Retry failed");
   });
 
   it("loads the Portuguese catalogs", async () => {
@@ -249,7 +236,7 @@ describe("t / locales", () => {
     expect(t("common.cancel")).toBe("Annuler");
     expect(t("app.keymap.count", { count: 0 })).toBe("0 raccourci");
     expect(tx("Sync with OS")).toBe("Synchroniser avec le système");
-    expect(tx`Run '${"orders"}'`).toBe("Exécuter 'orders'");
+    expect(tx`${"orders"} failed`).toBe("Échec : orders");
     expect(txTemplate("ruff is not installed")).toBe("ruff n'est pas installé");
   });
 

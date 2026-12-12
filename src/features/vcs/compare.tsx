@@ -7,14 +7,8 @@ import { registerActions } from "@/platform/actions";
 import { choosePath } from "@/platform/choosePath";
 import { getContext } from "@/platform/context";
 import { call, commands, isTauri } from "@/platform/ipc";
-import { isRemoteWindow } from "@/platform/remote";
 import { isVirtualUri } from "@/platform/virtualDocs";
-import {
-  maybeEditorService,
-  notifications,
-  projectViewContextLead,
-  projectViewSelection,
-} from "@/workbench/contributions";
+import { maybeEditorService, notifications } from "@/workbench/contributions";
 import { promptText } from "./dialogs";
 import { focusedDiffNavigator } from "./diffNavigator";
 import { compareFilesData, displayPath } from "./compareData";
@@ -148,7 +142,7 @@ async function isDirectory(path: string): Promise<boolean> {
 }
 
 async function pickDirectory(near: string): Promise<string | null> {
-  if (isRemoteWindow() || !isTauri()) {
+  if (!isTauri()) {
     const picked = await promptText({ title: "Compare With", label: "Directory path", initial: near, mono: true });
     return picked?.value ?? null;
   }
@@ -315,7 +309,7 @@ export function registerCompareActions(): () => void {
       when: "projectOpen",
       keywords: ["diff", "compare files", "compare folders"],
       run: async ({ arg }) => {
-        const path = argPath(arg) ?? projectViewSelection()[0] ?? contextPath(arg);
+        const path = argPath(arg) ?? contextPath(arg);
         if (!path) return info("Open or select a file to compare");
         const directoryArg = !!arg && typeof arg === "object" && "directory" in arg && arg.directory === true;
         if (directoryArg || (isTauri() && (await isDirectory(path)))) {
@@ -348,7 +342,7 @@ export function registerCompareActions(): () => void {
       when: "projectOpen",
       keywords: ["diff", "folders", "compare folders"],
       run: async ({ arg }) => {
-        const paths = arg === undefined ? projectViewSelection() : argPaths(arg);
+        const paths = argPaths(arg);
         if (paths.length !== 2 || !(await isDirectory(paths[0]!)) || !(await isDirectory(paths[1]!)))
           return info("Select two directories to compare");
         showDirectoryComparison(paths[0]!, paths[1]!);
@@ -361,7 +355,7 @@ export function registerCompareActions(): () => void {
       icon: "diff",
       when: "projectOpen",
       run: async ({ arg }) => {
-        const paths = (arg === undefined ? projectViewSelection() : argPaths(arg)).filter((p) => !p.endsWith("/"));
+        const paths = argPaths(arg).filter((p) => !p.endsWith("/"));
         const dirs = await Promise.all(paths.map(isDirectory));
         if ((paths.length !== 2 && paths.length !== 3) || dirs.some(Boolean))
           return info("Select two or three files to compare");
@@ -377,12 +371,10 @@ export function registerCompareActions(): () => void {
       category: "Diff",
       icon: "diff",
       when: "projectOpen",
-      run: async ({ arg, ctx }) => {
-        // Over the editor the selected file is the editor's own, as in IDEA: nothing to compare.
-        const fromTree = ctx.projectViewFocus || projectViewContextLead();
-        const paths = arg !== undefined ? argPaths(arg) : fromTree ? projectViewSelection() : [];
+      run: async ({ arg }) => {
+        const paths = argPaths(arg);
         const path = paths.length === 1 ? paths[0]! : null;
-        const notFile = "Select a file in the Project view to compare with the editor";
+        const notFile = "Open or select a file to compare";
         if (!path || path.endsWith("/")) return info(notFile);
         // Revisions, library classes and untitled buffers have no file on disk to diff against.
         const editorPath = getContext().editorPath;

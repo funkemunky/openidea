@@ -15,7 +15,6 @@ const opened = vi.hoisted(() => vi.fn());
 const diffWindow = vi.hoisted(() => vi.fn());
 const separateWindow = vi.hoisted(() => vi.fn());
 const closeOpenDiffDialog = vi.hoisted(() => vi.fn());
-const project = vi.hoisted(() => ({ paths: [] as string[] }));
 const active = vi.hoisted(() => ({ path: null as string | null }));
 const notify = vi.hoisted(() => vi.fn());
 vi.mock("@/workbench/contributions", async (original) => ({
@@ -23,7 +22,6 @@ vi.mock("@/workbench/contributions", async (original) => ({
   notifications: () => ({ notify }),
   editorService: () => ({ openInput: opened }),
   maybeEditorService: () => (active.path ? { activePath: () => active.path } : undefined),
-  projectViewSelection: () => project.paths,
 }));
 vi.mock("../comparePaths", () => ({ showDirectoryWorkingDiff: async () => false }));
 vi.mock("../diffDialog", () => ({ openDiffDialog: diffWindow, closeOpenDiffDialog }));
@@ -50,7 +48,6 @@ beforeEach(() => {
   separateWindow.mockReset();
   closeOpenDiffDialog.mockClear();
   notify.mockClear();
-  project.paths = [];
   active.path = null;
   setContext("activeToolWindow", "");
   const files = [status("z.ts"), status("b.ts"), status("a.ts"), status("other.ts")];
@@ -118,35 +115,20 @@ it("keeps repository grouping in a changelist's chain", async () => {
   ]);
 });
 
-it("shows the selected change rather than a Project view selection kept from earlier", async () => {
-  // The Project view keeps its selection while the Commit window has focus: ⌘D must open
-  // the file selected in the changes tree, not the one still selected there.
-  project.paths = ["/repo/z.ts"];
+it("shows the selected Commit change", async () => {
   setContext("activeToolWindow", "commit");
   useCommit.setState({ selection: ["/repo/b.ts"] });
   await getAction("vcs.showDiff")!.run({ arg: undefined, ctx: { vcsAvailable: true } });
   expect(opened.mock.calls[0]![0].data.path).toBe("/repo/b.ts");
 });
 
-it("shows a Project view selection outside the changes tree", async () => {
-  project.paths = ["/repo/z.ts"];
-  setContext("activeToolWindow", "project");
-  await getAction("vcs.showDiff")!.run({ arg: undefined, ctx: { vcsAvailable: true, projectViewFocus: true } });
-  expect(opened.mock.calls[0]![0].data.path).toBe("/repo/z.ts");
-});
-
-it("shows the active editor file, not a Project view selection kept from earlier", async () => {
-  // ⌃V opens the VCS Operations popup over the editor: the editor keeps no focus, but the
-  // Project view still lists the file the user selected before. Show Diff must target the
-  // editor's file.
-  project.paths = ["/repo/z.ts"];
+it("shows the active editor file", async () => {
   active.path = "/repo/b.ts";
   await getAction("vcs.showDiff")!.run({ arg: undefined, ctx: { vcsAvailable: true } });
   expect(opened.mock.calls[0]![0].data.path).toBe("/repo/b.ts");
 });
 
-it("opens the active editor file, not a Project view selection kept from earlier, in a new window", async () => {
-  project.paths = ["/repo/z.ts"];
+it("opens the active editor file in a new window", async () => {
   active.path = "/repo/b.ts";
   await getAction("vcs.showDiffInNewWindow")!.run({ arg: undefined, ctx: { vcsAvailable: true } });
   expect(separateWindow.mock.calls[0]![0]).toMatchObject({ path: "/repo/b.ts" });

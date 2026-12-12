@@ -46,11 +46,11 @@ pub async fn clipboard_text(app: AppHandle) -> IdeResult<Option<String>> {
 A missing list entry, or a list entry without a declaration, fails to compile. The crate docs of `ide-command` describe every option. The conventions:
 
 - every command returns `IdeResult<T>` (it rejects with `IdeError` in JS);
-- every command declares its [trust class](/en/contribute/security#project-trust-and-restricted-mode): `always`, `outside_restricted` (no project or a trusted one) or `trusted`;
+- the command macro still requires a `trust` annotation as metadata; it is not enforced as a project-trust requirement;
 - project-scoped commands resolve the project from the calling window;
 - streaming results use a `Channel<T>` argument; cancellable requests take a UI-allocated `RequestId` and are cancelled via `cancel_request`.
 
-Before any command runs, the invoke handler in `src-tauri/src/lib.rs` checks its trust class against the window's project and, for a remote window, routes a project-host command to the server.
+The invoke handler in `src-tauri/src/lib.rs` routes project-host commands as appropriate. It does not require a project-trust decision.
 
 ### Calling a command
 
@@ -59,7 +59,7 @@ The frontend imports `commands` from `@/platform/ipc` (which re-exports the bind
 ```ts
 import { call, commands } from "@/platform/ipc";
 
-await call(commands.projectTrustSet(path, trusted, folder));
+const roots = await call(commands.vcsRoots());
 ```
 
 Generated functions return `{ status: "ok", data } | { status: "error", error }`. `call` turns that into a promise that rejects with `IpcError`, which carries the error's `kind` and `data`. Helpers: `isCancelled(e)`, `isNoServer(e)`, `unavailableText(e)`.

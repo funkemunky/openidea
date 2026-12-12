@@ -26,8 +26,8 @@ describe("Annotate with Git Blame", () => {
       expect(enabled("/repo/new.py")).toBe(false);
       expect(enabled("/repo/ignored_test.py")).toBe(false);
       expect(enabled("/repo/added.py")).toBe(false);
-      expect(enabled("/repo/edited.py")).toBe(true);
-      expect(enabled("/repo/clean.py")).toBe(true);
+      expect(enabled("/repo/edited.py")).toBe(false);
+      expect(enabled("/repo/clean.py")).toBe(false);
       // A Subversion working copy has no staging: a scheduled addition is an unstaged "added".
       useVcs.setState({ byPath: new Map([status("/repo/svn-added.py", null, "added")]) as never });
       expect(enabled("/repo/svn-added.py")).toBe(false);

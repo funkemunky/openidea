@@ -1,11 +1,11 @@
-import type { ReactNode } from "react";
-import clsx from "clsx";
-import { Icon, type IconName } from "./icons";
-import { IconButton } from "./Button";
-import { Given } from "./T";
 import { useTx } from "@/platform/i18n";
-import { selectableText } from "./selectableText";
+import clsx from "clsx";
+import type { ReactNode } from "react";
+import { IconButton } from "./Button";
 import styles from "./Feedback.module.css";
+import { Icon, type IconName } from "./icons";
+import { selectableText } from "./selectableText";
+import { Given } from "./T";
 
 export interface ProgressBarProps {
   /** 0..1; `null`/`undefined` renders the indeterminate animation. */
@@ -36,26 +36,6 @@ export function ProgressBar({ value, className, ...aria }: ProgressBarProps) {
 
 // Lives in its own module so `Button` can show it without importing this file back.
 export { Spinner } from "./Spinner";
-
-export interface BadgeProps {
-  children: ReactNode;
-  tone?: "neutral" | "accent" | "danger" | "warning" | "success";
-  /** Small dot instead of a pill (`children` is used as the accessible label). */
-  dot?: boolean;
-  className?: string;
-}
-
-export function Badge({ children, tone = "neutral", dot, className }: BadgeProps) {
-  if (dot)
-    return (
-      <span
-        className={clsx(styles.dot, styles[`tone-${tone}`], className)}
-        role="status"
-        aria-label={String(children)}
-      />
-    );
-  return <span className={clsx(styles.badge, styles[`tone-${tone}`], className)}>{children}</span>;
-}
 
 export interface EmptyStateProps {
   title?: ReactNode;

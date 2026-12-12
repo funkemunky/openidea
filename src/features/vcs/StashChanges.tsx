@@ -180,7 +180,7 @@ export function StashChanges({ stash, dialogLifetime }: { stash: StashEntry; dia
             ? undefined
             : (node, keys) =>
                 void executeAction(
-                  "vcs.log.changes.jumpToSource",
+                  "vcs.log.changes.showDiff",
                   keys.has(node.key) ? filesUnder(roots, keys) : filesUnder([node]),
                 )
         }

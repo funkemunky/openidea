@@ -27,7 +27,7 @@ export class Harness {
   }
 
   /**
-   * Loads the workbench; resolves with navigation → Project tree shown, once the
+   * Loads the workbench; resolves with navigation → Commit window shown, once the
    * app has settled (the background prefetch of lazily loaded views is done), as
    * a user meets it a few seconds after start-up.
    */
@@ -35,7 +35,7 @@ export class Harness {
     await this.page.goto("/");
     await this.page.waitForFunction(() => "__openideaPerf" in window && "__perf" in window);
     const ready = await this.inPage((p) =>
-      p.waitShown('[role="tree"][aria-label="Project"] [role="treeitem"]', null, 30_000),
+      p.waitShown('[data-toolwindow="commit"] [data-toolwindow-body] > *', null, 30_000),
     );
     await this.page.waitForLoadState("networkidle");
     return ready;

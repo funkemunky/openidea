@@ -21,12 +21,8 @@ async function mountMerge(
   await page.goto("/");
   await page.evaluate(
     async ({ versions: [base, ours, theirs], failure, binary, path }) => {
-      const reactPath = "/node_modules/.vite/deps/react.js";
-      const domPath = "/node_modules/.vite/deps/react-dom_client.js";
-      const react = await import(reactPath);
-      const dom = await import(domPath);
-      const { createElement } = react.default ?? react;
-      const { createRoot } = dom.default ?? dom;
+      const reactPath = "/e2e/reactModules.fixture.ts";
+      const { createElement, createRoot } = await import(reactPath);
       const ipcPath = "/src/platform/ipc.ts";
       const editorPath = "/src/features/vcs/MergeEditor.tsx";
       const ipc = await import(ipcPath);
@@ -455,20 +451,17 @@ test("applies the non-conflicting changes on opening when asked to, and that is 
   expect(await text(result(page))).toContain("\nC\n");
 });
 
-test("Find Action runs merge commands with the editor context and clears it on external focus", async ({ page }) => {
+test("merge actions use the focused editor context and clear it on external focus", async ({ page }) => {
   await mountMerge(page);
   await result(page).locator(".cm-content").click();
-  await page.keyboard.press("Meta+Shift+A");
-  const query = page.getByRole("combobox", { name: "Search query" });
-  await query.fill("Resolve Simple Conflicts");
-  await expect(page.locator("#se-results")).toContainText("Resolve Simple Conflicts");
-  await query.press("Enter");
+  const run = (id: string) =>
+    page.evaluate(async (id) => {
+      const path = "/src/platform/actions.ts";
+      return (await import(path)).executeAction(id);
+    }, id);
+  expect(await run("merge.resolveSimple")).toBe(true);
   await expect(status(page)).toHaveText("1 change left, 1 conflict");
-  await expect(query).toHaveCount(0);
-  await page.keyboard.press("Meta+Shift+A");
-  await query.fill("Revert Conflict Resolution");
-  await expect(page.locator("#se-results")).toContainText("Revert Conflict Resolution");
-  await query.press("Enter");
+  expect(await run("merge.revert")).toBe(true);
   await expect(status(page)).toHaveText("3 changes left, 2 conflicts");
   expect((await text(result(page))).trimEnd()).toBe(BASE.trimEnd());
 
@@ -490,12 +483,9 @@ test("Find Action runs merge commands with the editor context and clears it on e
 test("merge actions follow the focused instance and survive a context menu", async ({ page }) => {
   await mountMerge(page);
   await page.evaluate(async () => {
-    const reactPath = "/node_modules/.vite/deps/react.js";
-    const domPath = "/node_modules/.vite/deps/react-dom_client.js";
+    const reactPath = "/e2e/reactModules.fixture.ts";
     const editorPath = "/src/features/vcs/MergeEditor.tsx";
-    const { createElement } = (await import(reactPath)).default;
-    const dom = await import(domPath);
-    const { createRoot } = dom.default ?? dom;
+    const { createElement, createRoot } = await import(reactPath);
     const { MergeEditor } = await import(editorPath);
     const first = document.getElementById("merge-host")!;
     first.style.right = "50%";

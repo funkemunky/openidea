@@ -20,21 +20,12 @@ describe("editor banners", () => {
     }
   });
 
-  it.each([
-    ["jdt://contents/lib.jar/p/Lib.class", true, "Decompiled .class file: sources are not available."],
-    ["csharp:/p/App.csproj/decompiled/Lib.cs", true, "Decompiled assembly (read-only)."],
-    ["csharp:/p/App.csproj/generated/Lib.g.cs", false, "Library source (read-only)."],
-  ])("describes %s", (path, decompiled, text) => {
-    render(<VirtualBanner path={path} decompiled={decompiled} description="Example.Library" />);
-    expect(screen.getByRole("status").textContent).toContain(text);
-    expect(screen.getByTitle("Example.Library")).toBeTruthy();
-  });
-
-  it("shows no notice above a library source with nothing to act on", () => {
-    render(
-      <VirtualBanner path="jdt://contents/rt.jar/java.util/HashMap.java" decompiled={false} description="rt.jar" />,
-    );
-    expect(screen.queryByRole("status")).toBeNull();
+  it("shows a read-only notice for a Git revision", () => {
+    const bytes = new TextEncoder().encode(JSON.stringify({ repo: "/p", revision: "abc", path: "file.txt" }));
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    render(<VirtualBanner path={`git-revision:${hex}/file.txt`} decompiled={false} description="abc" />);
+    expect(screen.getByRole("status").textContent).toContain("File at a Git revision (read-only).");
+    expect(screen.getByTitle("abc")).toBeTruthy();
   });
 
   it("shows the document notice through the banner extension point, before contributed ones", () => {

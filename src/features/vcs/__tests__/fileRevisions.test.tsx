@@ -135,13 +135,13 @@ it("blames the caret line with unsaved text and selects its commit, not HEAD or 
   expect(mocks.reveal).toHaveBeenCalledWith("bbb", "/repo");
 });
 
-it("opens a project-view file and reveals its commit in its own repository", async () => {
+it("uses an existing view and reveals its commit in its own repository", async () => {
   mocks.editors.mockReturnValue([
     { ctx: { path: "/repo/nested/other.txt" }, view: { state: EditorState.create({ doc: "other" }) } },
   ]);
   mocks.blame.mockResolvedValue({ status: "ok", data: [{ commit: "ccc" }] });
   await showCurrentRevision("/repo/nested/other.txt");
-  expect(mocks.open).toHaveBeenCalledWith("/repo/nested/other.txt", { focus: true });
+  expect(mocks.open).not.toHaveBeenCalled();
   expect(mocks.reveal).toHaveBeenCalledWith("ccc", "/repo/nested");
 });
 
@@ -182,7 +182,7 @@ it("reports blame failures", async () => {
   );
 });
 
-it("blames a newly opened project-view file before its view mounts", async () => {
+it("blames an existing cursor before its view mounts", async () => {
   mocks.editors.mockReturnValue([]);
   mocks.cursor.mockReturnValue({ path: "/repo/nested/other.txt", doc: 7, line: 0 });
   mocks.snapshot.mockResolvedValue({ status: "ok", data: { text: "newly opened" } });

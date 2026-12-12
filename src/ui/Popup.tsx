@@ -83,6 +83,8 @@ export interface PopupProps {
    * the popup itself.
    */
   resizable?: "both";
+  /** Shift an edge-anchored popup into available space as it grows. */
+  shiftOnResize?: boolean;
   minWidth?: number;
   minHeight?: number;
   /** Size to open at, such as one remembered from `onResized`. While a size applies the popup has `data-resized`. */
@@ -176,6 +178,7 @@ function PopupInner({
   unstyled = false,
   draggable = false,
   resizable,
+  shiftOnResize = false,
   minWidth = 200,
   minHeight = 120,
   initialSize,
@@ -376,9 +379,15 @@ function PopupInner({
       const h = edge === "right" ? rect.height : rect.height + ev.clientY - start.y;
       if (!last) onResizeStart?.();
       last = {
-        w: Math.min(Math.max(w, minWidth), window.innerWidth - rect.left - 6),
-        h: Math.min(Math.max(h, minHeight), window.innerHeight - rect.top - 6),
+        w: Math.min(Math.max(w, minWidth), window.innerWidth - (shiftOnResize ? 12 : rect.left + 6)),
+        h: Math.min(Math.max(h, minHeight), window.innerHeight - (shiftOnResize ? 12 : rect.top + 6)),
       };
+      if (shiftOnResize) {
+        setPosition({
+          x: Math.max(6, Math.min(rect.left, window.innerWidth - last.w - 6)),
+          y: Math.max(6, Math.min(rect.top, window.innerHeight - last.h - 6)),
+        });
+      }
       setSize(last);
     };
     const cleanup = () => {

@@ -44,9 +44,7 @@ export type DiffSide =
       absent?: boolean;
       editable?: boolean;
       gitlinkSource?: GitDiffSide;
-    }
-  /** A Local History revision. */
-  | { type: "history"; id: string; label: string };
+    };
 
 /** A note attached below a line of one side (pull request review comments). */
 export interface DiffAnnotation {
@@ -123,8 +121,6 @@ export function sideKey(s: DiffSide): string {
       return `file:${s.path}`;
     case "text":
       return `text:${s.label}:${textHash(s.text)}`;
-    case "history":
-      return `hist:${s.id}`;
   }
 }
 
@@ -147,7 +143,6 @@ export function sideLabel(s: DiffSide): string {
     case "file":
       return s.label ?? s.path;
     case "text":
-    case "history":
       return s.label;
   }
 }
@@ -245,16 +240,6 @@ export function combinedDiffInput(data: CombinedDiffData): EditorInput {
  * this module cannot import (commitUi → remoteUi → … → diffInput is a cycle).
  */
 export const vcsDiffInFront = () => !workflowSettings().vcs.commit.nonModal;
-
-/**
- * Double-click / Enter on a change: IDEA's "Show on Double-Click" — the Commit tool
- * window opens the diff, Local Changes and the Commit dialog the source file. An
- * explicit Diff / Source in the changes view's View Options overrides both.
- */
-export const opensDiffOnActivate = () => {
-  const commit = workflowSettings().vcs.commit;
-  return commit.doubleClickOpensDiff ?? commit.nonModal;
-};
 
 /**
  * Diffs the user opens (changed files, a log entry's file, Show Diff, Shelf, compare
@@ -412,19 +397,16 @@ export function commitFileDiffData(
 export function revisionChangeDiffData(change: RevisionChange, root = currentRepoRoot()): DiffData {
   const path = joinRoot(change.path, root);
   const { before, after } = change;
-  const svnPath = (path: string) =>
-    root && path.startsWith("/") && vcsKindOf(root) === "subversion" ? { svn: { repo: root, path } } : {};
   const left: DiffSide = before
     ? {
         type: "rev",
         rev: before,
         path: change.oldPath ? joinRoot(change.oldPath, root) : undefined,
         label: before.slice(0, 8),
-        ...svnPath(change.oldPath ?? change.path),
       }
     : { type: "text", text: "", label: "(does not exist)", absent: true };
   const right: DiffSide = after
-    ? { type: "rev", rev: after, label: after.slice(0, 8), ...svnPath(change.path) }
+    ? { type: "rev", rev: after, label: after.slice(0, 8) }
     : { type: "text", text: "", label: "(deleted)", absent: true };
   return { path, left, right };
 }
@@ -432,7 +414,6 @@ export function revisionChangeDiffData(change: RevisionChange, root = currentRep
 export async function readDiffSide(path: string, side: DiffSide): Promise<string | null> {
   switch (side.type) {
     case "rev":
-      if (side.svn) return call(commands.svnRepositoryFileAt(side.svn.repo, side.svn.path, side.rev));
       return call(commands.vcsFileAt(side.path ?? path, side.rev));
     case "worktree": {
       const text = await readWorkingText(path);
@@ -447,8 +428,6 @@ export async function readDiffSide(path: string, side: DiffSide): Promise<string
       return readWorkingText(side.path);
     case "text":
       return side.absent ? null : side.text;
-    case "history":
-      return call(commands.historyContent(side.id));
   }
 }
 

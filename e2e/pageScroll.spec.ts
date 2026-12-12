@@ -1,7 +1,7 @@
-import { expect, openFromTree, test } from "./fixtures";
+import { expect, openChangedFile, test } from "./fixtures";
 
 test("an open editor leaves nothing for the page itself to scroll", async ({ workbench: page }) => {
-  await openFromTree(page, "README.md");
+  await openChangedFile(page, "README.md");
   const page_ = await page.evaluate(() => {
     window.scrollBy(0, 100);
     const root = document.documentElement;
@@ -12,7 +12,7 @@ test("an open editor leaves nothing for the page itself to scroll", async ({ wor
 });
 
 test("scrolling to where the editor already is keeps the page in place", async ({ workbench: page }) => {
-  const editor = await openFromTree(page, "README.md");
+  const editor = await openChangedFile(page, "README.md");
   await expect(editor.locator(".cm-content")).toBeVisible();
   const scrollY = await page.evaluate(async () => {
     const content = document.querySelector(".cm-content") as HTMLElement & {

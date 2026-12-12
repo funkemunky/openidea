@@ -23,11 +23,7 @@ it("keeps custom highlight styles pane-scoped and registration in the shared reg
     if (file.endsWith(".css")) {
       const css = readFileSync(resolve(src, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
       if (/(?:^|[{},])\s*(?:\*\s*)?::highlight\(/.test(css)) offenders.push(file);
-    } else if (
-      /\.tsx?$/.test(file) &&
-      !/\.test\.tsx?$/.test(file) &&
-      resolve(src, file) !== resolve(src, "ui/paneHighlights.ts")
-    ) {
+    } else if (/\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file)) {
       const code = readFileSync(resolve(src, file), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
       if (/\bCSS\s*\??\.\s*highlights\b/.test(code)) offenders.push(file);
     }

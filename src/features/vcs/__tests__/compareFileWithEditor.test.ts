@@ -13,7 +13,6 @@ vi.mock("@/workbench/contributions", async (original) => ({
 import { useEditorRegistry, type TextEditorHandle } from "@/editor/api";
 import { getAction } from "@/platform/actions";
 import { clearContext, setContext } from "@/platform/context";
-import { provideProjectViewSelection, setProjectViewLead } from "@/workbench/contributions";
 import { registerCompareActions } from "../compare";
 
 const run = (arg?: unknown, ctx: Record<string, unknown> = {}) =>
@@ -38,7 +37,6 @@ beforeEach(() => {
 afterEach(() => {
   dispose();
   clearContext("editorPath");
-  setProjectViewLead(null);
   useEditorRegistry.setState({ active: null });
 });
 
@@ -62,31 +60,11 @@ describe("Compare File with Editor", () => {
     });
   });
 
-  it("uses the Project view selection while the tree owns the context", async () => {
+  it("requires an explicit file selection", async () => {
     openEditor("/p/b.txt", "x", 0);
-    const unselect = provideProjectViewSelection(() => ["/p/a.txt"]);
-    try {
-      await run(undefined, { projectViewFocus: true });
-      expect(mocks.openDiff).toHaveBeenLastCalledWith(expect.objectContaining({ path: "/p/b.txt", line: 0 }));
-      expect(mocks.openDiff.mock.calls[0]![0].left.path).toBe("/p/a.txt");
-      setProjectViewLead({ path: "/p/a.txt", dir: false });
-      await run(undefined, {});
-      expect(mocks.openDiff).toHaveBeenCalledTimes(2);
-    } finally {
-      unselect();
-    }
-  });
-
-  it("ignores a stale Project view selection when invoked over the editor", async () => {
-    openEditor("/p/b.txt", "x", 0);
-    const unselect = provideProjectViewSelection(() => ["/p/a.txt"]);
-    try {
-      await run(undefined, {});
-      expect(mocks.openDiff).not.toHaveBeenCalled();
-      expect(notified()).toEqual(["Select a file in the Project view to compare with the editor"]);
-    } finally {
-      unselect();
-    }
+    await run();
+    expect(mocks.openDiff).not.toHaveBeenCalled();
+    expect(notified()).toEqual(["Open or select a file to compare"]);
   });
 
   it("leaves the line unset when the active text editor is not the editor file", async () => {
@@ -113,10 +91,10 @@ describe("Compare File with Editor", () => {
       "Open a file in the editor to compare with",
       "Open a file in the editor to compare with",
       "The selected file is the one open in the editor",
-      "Select a file in the Project view to compare with the editor",
-      "Select a file in the Project view to compare with the editor",
-      "Select a file in the Project view to compare with the editor",
-      "Select a file in the Project view to compare with the editor",
+      "Open or select a file to compare",
+      "Open or select a file to compare",
+      "Open or select a file to compare",
+      "Open or select a file to compare",
     ]);
   });
 });

@@ -1,10 +1,11 @@
+import type { CommitSelection } from "@/platform/gitCommitSelection";
 /**
  * What Commit would commit, as one value per repository (`CommitSelection`): what
  * `commitChanges` commits, what plugins read through `commit.pending-commit` and what
  * contributed before-commit checks run on. Its `revision` changes with the message,
  * Amend and the inclusion, so a plugin's message never replaces newer typing.
  */
-import type { CommitOptions, CommitSelection, FileStatus, PartialCommitFile, PartialCommitHunk } from "@/bindings";
+import type { CommitOptions, FileStatus, PartialCommitFile, PartialCommitHunk } from "@/bindings";
 import { EditorView } from "@codemirror/view";
 import { useMemo } from "react";
 import { registerEditorContribution } from "@/editor/api";

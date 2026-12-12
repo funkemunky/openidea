@@ -1,11 +1,10 @@
 import type { Page } from "@playwright/test";
-import { expect, ipcCalls, openFromTree, stubDesktop, test } from "./fixtures";
+import { expect, ipcCalls, stubDesktop, test } from "./fixtures";
 
 const root = "/dev/acme-api";
 const paths = ["alpha/one.txt", "beta/two.txt", "other/three.txt"].map((rel) => `${root}/${rel}`);
 
 async function openUnversionedFiles(page: Page, groupByRepo: boolean) {
-  await openFromTree(page, "build.gradle.kts");
   await stubDesktop(page);
   await page.evaluate(
     async ({ root, paths, groupByRepo }) => {
@@ -38,7 +37,6 @@ async function openUnversionedFiles(page: Page, groupByRepo: boolean) {
 }
 
 async function openCommitDialogAllUnversioned(page: Page) {
-  await openFromTree(page, "build.gradle.kts");
   await stubDesktop(page);
   await page.evaluate(
     async ({ root, paths }) => {

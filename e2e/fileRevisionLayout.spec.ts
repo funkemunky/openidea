@@ -1,9 +1,9 @@
-import { expect, ipcCalls, openFromTree, stubDesktop, test } from "./fixtures";
+import { expect, ipcCalls, openChangedFile, stubDesktop, test } from "./fixtures";
 
 test("the file revision chooser previews commit messages and compares the selected revision", async ({
   workbench: page,
 }) => {
-  await openFromTree(page, "build.gradle.kts");
+  await openChangedFile(page, "build.gradle.kts");
   await stubDesktop(page);
   await page.evaluate(async () => {
     const root = "/dev/acme-api";
@@ -13,6 +13,9 @@ test("the file revision chooser previews commit messages and compares the select
     window.__ipc.handlers.vcs_revision_files = () => ["build.gradle.kts"];
     window.__ipc.handlers.vcs_log = () => [
       {
+        refs: [],
+        parents: [],
+        email: "lena@example.invalid",
         id: latest,
         shortId: "123abcd",
         author: "Lena Park",
@@ -22,6 +25,9 @@ test("the file revision chooser previews commit messages and compares the select
         messageTruncated: true,
       },
       {
+        refs: [],
+        parents: [],
+        email: "morgan@example.invalid",
         id: previous,
         shortId: "456efab",
         author: "Morgan Chen",

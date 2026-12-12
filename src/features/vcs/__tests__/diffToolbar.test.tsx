@@ -5,7 +5,7 @@ import type { EditorInput } from "@/workbench/contributions";
 import { Chunk, getChunks } from "@codemirror/merge";
 import { StateEffect, Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { ContextMenuHost, iconMarkup } from "@/ui";
+import { ContextMenuHost } from "@/ui";
 
 const probe = vi.fn();
 const openFile = vi.fn();
@@ -88,7 +88,6 @@ const wordsIn = (root: HTMLElement) =>
     const view = EditorView.findFromDOM(e);
     return view ? diffWordPieces(view).map((p) => view.state.sliceDoc(p.from, p.to)) : [];
   });
-const paths = (html: string) => [...html.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]);
 
 beforeEach(() => {
   workingEol = "lf";
@@ -293,31 +292,11 @@ describe("Diff toolbar", () => {
     mounted.unmount();
     useVcs.setState({ roots: before.roots, heads: before.heads });
   });
-  it("puts Jump to Source right after Next Difference, in the navigation group", async () => {
+  it("keeps diff navigation without opening a source editor", async () => {
     render(<DiffEditor input={input} />);
-    await screen.findByRole("button", { name: "Jump to Source" });
-    const toolbar = screen.getByRole("toolbar", { name: "Diff" });
-    const buttons = within(toolbar).getAllByRole("button");
-    expect(buttons.slice(0, 3).map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Previous Difference",
-      "Next Difference",
-      "Jump to Source",
-    ]);
-    // One group: no separator between the three, one after them.
-    expect(buttons[1]!.nextElementSibling).toBe(buttons[2]);
-    expect(buttons[2]!.nextElementSibling).not.toBe(buttons[3]);
-  });
-
-  it("shows a pencil for Jump to Source", async () => {
-    render(<DiffEditor input={input} />);
-    const button = await screen.findByRole("button", { name: "Jump to Source" });
-    expect(paths(button.querySelector("svg")!.innerHTML)).toEqual(paths(iconMarkup("edit", 14)!));
-  });
-
-  it("jumps to the working copy of a file shown at a revision", async () => {
-    render(<DiffEditor input={input} />);
-    await screen.findByRole("button", { name: "Jump to Source" });
-    expect(probe).toHaveBeenCalledWith("/p/a.ts");
+    await screen.findByRole("button", { name: "Next Difference" });
+    expect(screen.getByRole("button", { name: "Previous Difference" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Jump to Source" })).toBeNull();
   });
 
   it("turns on aligned changes from the settings menu (off by default)", async () => {
@@ -452,13 +431,6 @@ describe("Diff toolbar", () => {
       localStorage.clear();
     });
   });
-
-  it("has no Jump to Source when the file is gone from the working tree", async () => {
-    probe.mockRejectedValue(new Error("no such file"));
-    render(<DiffEditor input={input} />);
-    await waitFor(() => expect(probe).toHaveBeenCalled());
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Jump to Source" })).toBeNull());
-  });
 });
 
 it.each([null, "bottom"] as const)(
@@ -492,7 +464,7 @@ it.each([null, "bottom"] as const)(
 
 it("does not offer editor maximization in an embedded diff", async () => {
   render(<DiffEditor input={input} />);
-  await screen.findByRole("button", { name: "Jump to Source" });
+  await screen.findByRole("button", { name: "Next Difference" });
   expect(screen.queryByRole("button", { name: "Maximize Editor" })).toBeNull();
 });
 
@@ -716,7 +688,7 @@ describe("Compare Previous / Next File buttons (#2492)", () => {
       left: side(path),
       right: side(path),
     }));
-    const { roots } = chainTree(chain, "/p", { byDir: true, byRepo: true, byModule: false }, ["/p/api", "/p/web"]);
+    const { roots } = chainTree(chain, "/p", { byDir: true, byRepo: true }, ["/p/api", "/p/web"]);
     const labels: string[] = [];
     const walk = (nodes: readonly { label: string; children?: unknown[] }[]) => {
       for (const n of nodes) {
@@ -735,7 +707,7 @@ describe("Compare Previous / Next File buttons (#2492)", () => {
       left: side(path),
       right: side(path),
     }));
-    const { roots } = chainTree(chain, "/p", { byDir: true, byRepo: true, byModule: false }, ["/p/api", "/p/web"]);
+    const { roots } = chainTree(chain, "/p", { byDir: true, byRepo: true }, ["/p/api", "/p/web"]);
     expect(roots.map((n) => n.label)).toEqual(["api/src", "notes"]);
   });
 
@@ -797,112 +769,6 @@ describe("mapLine", () => {
   it("keeps the offset inside a changed block and shifts past it", () => {
     expect(map(5)).toBe(6);
     expect(map(6)).toBe(8);
-  });
-});
-
-describe("Jump to Source of a revision diff", () => {
-  /** Parent, commit and working copy each add a line above the previous. */
-  const setUp = () => {
-    texts.HEAD = "a\nb\nc\nd\n";
-    texts.abc123 = "a\nX\nY\nb\nc\nd\n";
-    working = "new\na\nX\nY\nb\nc\nd\n";
-  };
-  const pane = async (index: number) => {
-    await waitFor(() => expect(document.querySelectorAll(".cm-mergeViewEditor .cm-editor").length).toBe(2));
-    return EditorView.findFromDOM(document.querySelectorAll<HTMLElement>(".cm-mergeViewEditor .cm-editor")[index]!)!;
-  };
-  const jumpFrom = async (index: number, line: number) => {
-    const v = await pane(index);
-    v.dispatch({ selection: { anchor: v.state.doc.line(line + 1).from + 1 } });
-    v.contentDOM.dispatchEvent(new FocusEvent("focus"));
-    (await screen.findByRole("button", { name: "Jump to Source" })).click();
-    await waitFor(() => expect(openFile).toHaveBeenCalled());
-    return openFile.mock.calls[0];
-  };
-
-  it("maps a line of the commit to the working copy", async () => {
-    setUp();
-    render(<DiffEditor input={input} />);
-    expect(await jumpFrom(1, 2)).toEqual(["/p/a.ts", { selection: { line: 3, col: 1 }, focus: true }]);
-  });
-
-  it("maps a line of the parent through the diff to the working copy", async () => {
-    setUp();
-    render(<DiffEditor input={input} />);
-    expect(await jumpFrom(0, 2)).toEqual(["/p/a.ts", { selection: { line: 5, col: 1 }, focus: true }]);
-  });
-
-  it.each([{ key: "ArrowDown", metaKey: true }, { key: "F4" }])(
-    "jumps with $key when the working copy is found after the pane gains focus",
-    async (stroke) => {
-      setUp();
-      let finishProbe!: (result: unknown) => void;
-      probe.mockReturnValue(new Promise((resolve) => (finishProbe = resolve)));
-      const keymap = useKeymap.getState();
-      applyKeymapSettings("intellij-macos", {});
-      const unregister = registerCompareActions();
-      const uninstall = installKeyboardDispatcher(window);
-      const mounted = render(<DiffEditor input={input} />);
-      try {
-        const view = await pane(1);
-        view.dispatch({ selection: { anchor: view.state.doc.line(3).from + 1 } });
-        view.focus();
-        expect(view.contentDOM).toBe(document.activeElement);
-        expect(screen.queryByRole("button", { name: "Jump to Source" })).toBeNull();
-
-        finishProbe({ status: "ok", data: { size: working.length, binary: false, tooLarge: false } });
-        await screen.findByRole("button", { name: "Jump to Source" });
-        expect(view.contentDOM).toBe(document.activeElement);
-        fireEvent.keyDown(view.contentDOM, { ...stroke, code: stroke.key });
-        await waitFor(() =>
-          expect(openFile).toHaveBeenCalledExactlyOnceWith("/p/a.ts", { selection: { line: 3, col: 1 }, focus: true }),
-        );
-      } finally {
-        mounted.unmount();
-        setContext("diffEditorFocus", false);
-        uninstall();
-        unregister();
-        useKeymap.setState(keymap);
-      }
-    },
-  );
-
-  it("jumps on ⌘↓ in the IntelliJ macOS keymap only while a diff pane has focus", async () => {
-    setUp();
-    const keymap = useKeymap.getState();
-    applyKeymapSettings("intellij-macos", {});
-    const unregister = registerCompareActions();
-    const uninstall = installKeyboardDispatcher(window);
-    const cmdDown = (target: EventTarget) => {
-      const e = new KeyboardEvent("keydown", {
-        key: "ArrowDown",
-        code: "ArrowDown",
-        metaKey: true,
-        bubbles: true,
-        cancelable: true,
-      });
-      target.dispatchEvent(e);
-      return e;
-    };
-    try {
-      render(<DiffEditor input={input} />);
-      const v = await pane(1);
-      v.dispatch({ selection: { anchor: v.state.doc.line(3).from + 1 } });
-      v.contentDOM.dispatchEvent(new FocusEvent("focus"));
-      v.contentDOM.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
-      expect(cmdDown(v.contentDOM).defaultPrevented).toBe(true);
-      await waitFor(() => expect(openFile).toHaveBeenCalled());
-      expect(openFile.mock.calls[0]).toEqual(["/p/a.ts", { selection: { line: 3, col: 1 }, focus: true }]);
-
-      setContext("diffEditorFocus", false);
-      const plain = document.body.appendChild(document.createElement("div"));
-      expect(cmdDown(plain).defaultPrevented).toBe(false);
-      plain.remove();
-    } finally {
-      uninstall();
-      unregister();
-      useKeymap.setState(keymap);
-    }
   });
 });
 

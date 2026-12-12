@@ -1,5 +1,6 @@
+import type { OutlineItem } from "@/editor/core/outlineTypes";
 import { describe, expect, it } from "vitest";
-import type { FileEntry, OutlineItem } from "@/platform/ipc";
+import type { FileEntry } from "@/platform/ipc";
 import { dirChildren, filterNavChildren, navSegments, stepSegment, symbolChildren, type NavChild } from "./navBar";
 
 const r = { start: { line: 0, col: 0 }, end: { line: 9, col: 0 } };

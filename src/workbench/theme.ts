@@ -10,7 +10,6 @@ import {
   isThemeChoiceId,
   parsePluginSchemeRef,
   parsePluginThemeRef,
-  previewPluginTheme,
   schemeGroups,
   themeChoices,
   themeKind,
@@ -257,24 +256,15 @@ export async function setTheme(next: ThemeSetting) {
 export function previewTheme(id: ThemeChoiceId | null) {
   previewing = id !== null;
   if (id === null) {
-    previewPluginTheme("selected");
     applyThemeAttributes(currentThemeId());
   } else if (isBuiltinTheme(id)) {
-    previewPluginTheme(null);
     applyThemeAttributes(id);
-  } else {
-    previewPluginTheme(id);
   }
   syncWindowBackground();
 }
 
 export async function toggleTheme() {
   await setTheme(currentTheme() === "dark" ? "light" : "dark");
-}
-
-/** The plugin named beside a contributed theme, unless the theme carries its name already. */
-export function originDetail(t: { label: string; origin?: string }): string | undefined {
-  return t.origin && t.origin !== t.label ? t.origin : undefined;
 }
 
 /**

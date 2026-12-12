@@ -38,7 +38,7 @@ test("Git settings expose fetch tag modes and the check-only mode", async ({ wor
   await expect(dialog.getByRole("button", { name: "Apply", exact: true })).toBeEnabled();
 });
 
-test("indented rows lay out their own columns and font metrics stay on one row", async ({ workbench: page }) => {
+test("indented appearance rows lay out their own columns", async ({ workbench: page }) => {
   await page.keyboard.press("Meta+,");
   const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
   await expect(dialog).toBeVisible();
@@ -61,72 +61,6 @@ test("indented rows lay out their own columns and font metrics stay on one row",
   ] as const)
     expect(box.x - (label.x + label.width)).toBeLessThan(16);
   expect(themeBox!.x).toBeLessThan(schemeBox!.x);
-
-  await selectPage(page, "editor.font");
-  const font = dialog.getByRole("combobox", { name: "Font", exact: true });
-  const size = dialog.getByRole("textbox", { name: "Size", exact: true });
-  const line = dialog.getByRole("textbox", { name: "Line height", exact: true });
-  await expect(line).toBeVisible();
-  const [fontBox, sizeBox, lineBox] = await Promise.all([font.boundingBox(), size.boundingBox(), line.boundingBox()]);
-  expect(fontBox!.x).toBeCloseTo(sizeBox!.x, 0);
-  expect(lineBox!.y).toBeCloseTo(sizeBox!.y, 0);
-  expect(lineBox!.x).toBeGreaterThan(sizeBox!.x + sizeBox!.width);
-  const weights = await Promise.all(
-    ["Main font weight", "Bold font weight"].map((name) =>
-      dialog.getByRole("button", { name, exact: true }).boundingBox(),
-    ),
-  );
-  const fallback = await dialog.getByRole("combobox", { name: "Fallback font", exact: true }).boundingBox();
-  for (const box of weights) expect(box!.x).toBeCloseTo(fallback!.x, 0);
-  for (const name of ["Main font weight", "Bold font weight", "Fallback font"]) {
-    const singleLine = await dialog.getByText(name, { exact: true }).evaluate((el) => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      return range.getBoundingClientRect().height <= Number.parseFloat(getComputedStyle(el).lineHeight) + 1;
-    });
-    expect(singleLine, name).toBe(true);
-  }
-});
-
-test("toolchain, encoding and Subversion settings align field frames across sections", async ({ workbench: page }) => {
-  await page.keyboard.press("Meta+,");
-  const body = page.getByRole("dialog", { name: "Settings", exact: true }).locator("[class*='pageBody']");
-  for (const [id, title, count] of [
-    ["languages.go", "Go", 2],
-    ["languages.java", "Java", 4],
-    ["languages.rust", "Rust", 4],
-    ["languages.node", "JavaScript Runtime", 4],
-    ["languages.php", "PHP", 4],
-    ["build.maven", "Maven", 8],
-    ["editor.fileEncodings", "File Encodings", 4],
-    ["vcs.svn", "Subversion", 2],
-  ] as const) {
-    await selectPage(page, id);
-    await expect(page.getByLabel("Breadcrumb").locator('[aria-current="page"]')).toHaveText(title);
-    if (id === "vcs.svn") {
-      await body.getByRole("checkbox", { name: "Use custom configuration directory" }).check();
-      await expect(body.getByRole("textbox", { name: /Configuration directory/ })).toBeEnabled();
-    }
-    const fields = body
-      .getByRole("button")
-      .and(body.locator("[aria-haspopup='listbox']"))
-      .or(body.getByRole("textbox"))
-      .or(body.getByRole("combobox"))
-      .and(body.locator(':not([aria-label="Thread count"])'));
-    await expect(fields).toHaveCount(count);
-    for (const width of [1200, 800, 520]) {
-      await page.setViewportSize({ width, height: 800 });
-      for (const group of [fields, body.getByRole("button", { name: "Browse…", exact: true })]) {
-        const edges = await group.evaluateAll((elements) =>
-          elements.map((element) => {
-            const { left, right } = element.getBoundingClientRect();
-            return [Math.round(left), Math.round(right)];
-          }),
-        );
-        for (const edge of edges.slice(1)) expect(edge, `${id} at ${width}px`).toEqual(edges[0]);
-      }
-    }
-  }
 });
 
 for (const locale of ["en", "zh"]) {
@@ -137,7 +71,7 @@ for (const locale of ["en", "zh"]) {
       const path = "/src/platform/i18n.ts";
       await (await import(/* @vite-ignore */ path)).setLocale(locale);
     }, locale);
-    for (const id of ["appearance", "editor.font", "general", "general.httpProxy", "vcs.log"]) {
+    for (const id of ["appearance", "general", "general.dateFormats", "vcs.git", "vcs.commit", "vcs.log"]) {
       await selectPage(page, id);
       const body = page.locator("[class*='pageBody']");
       for (const width of [1000, 784, 640, 520]) {

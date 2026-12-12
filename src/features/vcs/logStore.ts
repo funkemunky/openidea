@@ -22,7 +22,7 @@ import { clearConsole, errorMessage } from "./ops";
 import { currentRepo, currentRepoRoot, repoName, repoOf, useVcs, vcsKindOf } from "./store";
 import { chooseLogCommit } from "./CommitChooser";
 import { presentLogGraph } from "./logPresentation";
-import { toggleBookmark, updateBookmarks, useBookmarks } from "@/features/search/bookmarks/store";
+import { loadBookmarks, toggleBookmark, updateBookmarks, useBookmarks } from "@/features/vcs/bookmarks/store";
 import { commitBookmarkPath, parseCommitBookmark } from "./logBookmarks";
 import { stripSlash } from "./model";
 import { chooseRepositoryRevision } from "./RevisionChooser";
@@ -647,6 +647,7 @@ export function installGitLog(): () => void {
       ),
     });
   };
+  loadBookmarks(useVcs.getState().root);
   syncBookmarks();
   const unsubscribeBookmarks = useBookmarks.subscribe(syncBookmarks);
   const unsubscribeVcs = useVcs.subscribe((s, prev) => {
@@ -664,6 +665,7 @@ export function installGitLog(): () => void {
       }));
       clearConsole();
       restoreLogSession(s.root);
+      loadBookmarks(s.root);
       syncBookmarks();
       restoring = false;
     } else if (s.roots !== prev.roots) {

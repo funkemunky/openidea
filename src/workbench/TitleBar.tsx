@@ -5,13 +5,7 @@ import { useActions } from "@/platform/actions";
 import { isWebMode } from "@/platform/webBridge";
 import { shortcutLabel, useKeymap } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
-import {
-  openingDisplayName,
-  openingDisplayPath,
-  parseRemoteLocation,
-  remoteLocation,
-  useRemote,
-} from "@/platform/remote";
+import { basename } from "@/platform/project";
 import { BarButton, Icon, IconButton, Menu, type MenuItem, showContextMenu, T } from "@/ui";
 import { useChromeIconSize } from "@/ui/density";
 import { useContributions, useWorkbenchSlots, type TitleItemContribution } from "./contributions";
@@ -33,7 +27,7 @@ import {
 import { WindowControls } from "./WindowControls";
 import { captionButtons } from "./windowButtons";
 import { usePlatform } from "@/platform/platformInfo";
-import { ProjectAvatar, RemoteProjectCorner } from "./ProjectBadge";
+import { ProjectAvatar } from "./ProjectBadge";
 import { keymapItems, themeItems, themePreview, type ThemePreview, VIEW_MODE_ITEMS } from "./quickSwitch";
 import { useContributedThemes } from "@/platform/themes";
 import { currentThemeChoice, useThemeOverride } from "./theme";
@@ -67,16 +61,11 @@ export function TitleItem({ item }: { item: TitleItemContribution }) {
 }
 
 export function ProjectButton() {
-  const name = useProject((s) =>
-    s.openingPath ? openingDisplayName(s.openingPath) : s.project?.displayName || s.project?.name,
-  );
+  const name = useProject((s) => (s.openingPath ? basename(s.openingPath) : s.project?.displayName || s.project?.name));
   const openingPath = useProject((s) => s.openingPath);
   const projectRoot = useProject((s) => s.project?.root);
-  const remoteTarget = useRemote((s) => s.session?.target ?? null);
-  const location =
-    openingPath ?? (remoteTarget && projectRoot ? remoteLocation(remoteTarget, projectRoot) : projectRoot);
-  const remote = Boolean(location && parseRemoteLocation(location));
-  const tooltip = location ? openingDisplayPath(location) : undefined;
+  const location = openingPath ?? projectRoot;
+  const tooltip = location;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
   const actions = useActions((s) => s.actions);
@@ -103,14 +92,8 @@ export function ProjectButton() {
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <span
-          className={clsx(styles.avatar, remote && styles.avatarRemote)}
-          aria-hidden="true"
-          data-project-widget-icon=""
-          data-remote-badge={remote ? "" : undefined}
-        >
+        <span className={styles.avatar} aria-hidden="true" data-project-widget-icon="">
           <ProjectAvatar name={label} root={location} />
-          {remote && <RemoteProjectCorner className={styles.remoteCorner} />}
         </span>
         <span className={styles.widgetText} data-toolbar-label="">
           {label}
@@ -126,7 +109,7 @@ export function ProjectButton() {
   );
 }
 
-const VCS_FALLBACK_ACTIONS = ["vcs.createRepository", "vcs.clone", "vcs.localHistory", "vcs.showLog"];
+const VCS_FALLBACK_ACTIONS = ["vcs.createRepository", "vcs.clone", "vcs.showLog"];
 
 /** "Version Control ▾" shown while no VCS widget is contributed (project without a repository). */
 export function VcsFallback() {
@@ -203,11 +186,7 @@ export function gearMenuItems(
 ): MenuItem[] {
   const restore = preview && (() => preview.restore());
   return [
-    { kind: "action", action: "runAnything.show" },
-    { kind: "separator" },
-    { kind: "action", action: "file.projectStructure" },
     { kind: "action", action: "file.settings" },
-    { kind: "action", action: "plugins.settings" },
     { kind: "separator" },
     {
       id: "gear.theme",
@@ -231,8 +210,6 @@ export function gearMenuItems(
     { id: "gear.viewMode", label: "View Mode", onActive: restore, submenu: VIEW_MODE_ITEMS },
     { kind: "separator" },
     { id: "gear.customizeToolbar", label: "Customize Main Toolbar", onActive: restore, submenu: customize },
-    { kind: "separator" },
-    { kind: "action", action: "app.checkForUpdates" },
   ];
 }
 
@@ -279,14 +256,14 @@ function GearButton({ customize }: { customize: MenuItem[] }) {
       <IconButton
         ref={ref}
         icon="settings"
-        title="IDE and Project Settings"
+        title="Settings"
         iconSize={iconSize}
         className={styles.tool}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => (open ? close() : setOpen(true))}
       />
-      <Menu open={open} onClose={close} anchor={ref} items={items} aria-label="IDE and Project Settings" />
+      <Menu open={open} onClose={close} anchor={ref} items={items} aria-label="Settings" />
     </>
   );
 }

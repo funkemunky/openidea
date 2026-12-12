@@ -1,3 +1,4 @@
+import type { OutlineItem } from "@/editor/core/outlineTypes";
 /**
  * One DocModel per open backend document (shared by every tab / split
  * showing the file) and the manager that opens, saves and closes them.
@@ -13,7 +14,6 @@ import type {
   EditorSettings,
   FileSettings,
   LineEnding,
-  OutlineItem,
   Settings,
   SyntaxHighlights,
 } from "@/platform/ipc";
@@ -59,7 +59,7 @@ import {
   stickyExtension,
   wrapExtension,
 } from "../cm/setup";
-import { localAppearanceField, setMethodLines, softWrapActive } from "../cm/prefs";
+import { localAppearanceField, softWrapActive } from "../cm/prefs";
 import type { EditorSlot } from "./slot";
 import { tx } from "@/platform/i18n";
 import { logError } from "@/platform/errorLog";
@@ -220,19 +220,6 @@ export function restoresVcsText(tr: Transaction | string): boolean {
   return typeof tr === "string"
     ? RESTORE_EVENTS.some((e) => tr === e || tr.startsWith(`${e}.`))
     : RESTORE_EVENTS.some((e) => tr.isUserEvent(e));
-}
-
-/** 0-based start lines of functions / methods in an outline (method separators). */
-export function methodLines(items: readonly OutlineItem[]): number[] {
-  const out: number[] = [];
-  const walk = (list: readonly OutlineItem[]) => {
-    for (const it of list) {
-      if (it.kind === "function" || it.kind === "method" || it.kind === "constructor") out.push(it.range.start.line);
-      walk(it.children);
-    }
-  };
-  walk(items);
-  return out.sort((a, b) => a - b);
 }
 
 /**
@@ -702,7 +689,7 @@ export class DocModel {
       ]);
   }
 
-  // --- background refresh (folding ranges, outline) -------------------------
+  // --- background refresh (folding ranges, highlighting) -------------------------
 
   scheduleRefresh(delay = REFRESH_DELAY) {
     if (this.large || this.meta.banner === "binary") return;
@@ -715,9 +702,8 @@ export class DocModel {
     await this.sync.whenIdle();
     const counter = this.changeCounter;
     const backend = this.manager.backend;
-    const [folds, outline, highlights] = await Promise.allSettled([
+    const [folds, highlights] = await Promise.allSettled([
       backend.folding(this.doc),
-      backend.outline(this.doc),
       !this.desc || GRAMMAR_SUPPLEMENTED.has(this.meta.language) ? backend.highlights(this.doc) : null,
       // Compact folds render the original statement with the Go syntax mode.
       this.meta.language === "go" && !this.initialFolds ? this.loadLanguage() : null,
@@ -737,11 +723,6 @@ export class DocModel {
     if (highlights.status === "fulfilled" && highlights.value) {
       this.highlights = { counter, value: highlights.value };
       for (const s of this.slots) s.reconfigure([setSyntaxHighlights.of(highlights.value)]);
-    }
-    if (outline.status === "fulfilled") {
-      useOutline.setState({ [this.path]: outline.value });
-      const lines = methodLines(outline.value);
-      for (const s of this.slots) s.reconfigure([setMethodLines.of(lines)]);
     }
   }
 

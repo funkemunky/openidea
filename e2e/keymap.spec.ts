@@ -15,14 +15,13 @@ test("records double-modifier gestures in the shortcut filter and assignment dia
   await page.keyboard.press("Shift");
   await expect(filter).toHaveText("⇧⇧");
   const actions = settings.getByRole("tree", { name: "Actions" });
-  await expect(actions.getByRole("treeitem", { name: /Search Everywhere/ })).toBeVisible();
-  await expect(actions.getByRole("treeitem", { name: /Find Action/ })).toHaveCount(0);
+  await expect(actions.getByRole("treeitem", { name: /^Push…/ })).toHaveCount(0);
 
   await filterToggle.click();
-  await settings.getByRole("textbox", { name: "Search actions" }).fill("Find Action");
-  await actions.getByRole("treeitem", { name: /Find Action/ }).click();
+  await settings.getByRole("textbox", { name: "Search actions" }).fill("Push");
+  await actions.getByRole("treeitem", { name: /^Push…/ }).click();
   await settings.getByRole("button", { name: "Add Keyboard Shortcut", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Keyboard Shortcut: Find Action…", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Keyboard Shortcut: Push…", exact: true });
   const first = dialog.getByRole("textbox", { name: "First stroke" });
   const secondToggle = dialog.getByRole("checkbox", { name: "Second stroke:" });
   const ok = dialog.getByRole("button", { name: "OK", exact: true });
@@ -32,8 +31,7 @@ test("records double-modifier gestures in the shortcut filter and assignment dia
   await page.keyboard.press("Control");
   await expect(first).toHaveText("⌃⌃");
   await expect(secondToggle).toBeDisabled();
-  await expect(dialog.getByText("Run Anything…", { exact: true })).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "Run Anything", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Push Commits", exact: true })).toHaveCount(0);
   await expect(ok).toBeEnabled();
 
   await page.keyboard.press("Alt");
@@ -58,8 +56,8 @@ for (const activation of ["double-click", "Enter"] as const) {
     await page.keyboard.press("Meta+,");
     const settings = page.getByRole("dialog", { name: "Settings", exact: true });
     await settings.getByRole("treeitem", { name: "Keymap", exact: true }).click();
-    await settings.getByRole("textbox", { name: "Search actions", exact: true }).fill("Find Action");
-    const row = settings.getByRole("tree", { name: "Actions" }).getByRole("treeitem", { name: /Find Action/ });
+    await settings.getByRole("textbox", { name: "Search actions", exact: true }).fill("Push");
+    const row = settings.getByRole("tree", { name: "Actions" }).getByRole("treeitem", { name: /^Push…/ });
     const activate = async () => {
       if (activation === "double-click") await row.dblclick();
       else {
@@ -73,7 +71,7 @@ for (const activation of ["double-click", "Enter"] as const) {
     await page.keyboard.press("ArrowDown");
     await expect(page.getByRole("menuitem", { name: "Add Mouse Shortcut", exact: true })).toBeFocused();
     await page.keyboard.press("Enter");
-    const mouseDialog = page.getByRole("dialog", { name: "Mouse Shortcut: Find Action…", exact: true });
+    const mouseDialog = page.getByRole("dialog", { name: "Mouse Shortcut: Push…", exact: true });
     await mouseDialog.getByRole("textbox", { name: "Mouse shortcut" }).click({ modifiers: ["Alt"] });
     await expect(mouseDialog.getByRole("button", { name: "OK", exact: true })).toBeEnabled();
     await mouseDialog.getByRole("button", { name: "OK", exact: true }).click();
@@ -84,7 +82,7 @@ for (const activation of ["double-click", "Enter"] as const) {
     await expect(row).toContainText("Click");
     await activate();
     await keyboard.click();
-    const keyboardDialog = page.getByRole("dialog", { name: "Keyboard Shortcut: Find Action…", exact: true });
+    const keyboardDialog = page.getByRole("dialog", { name: "Keyboard Shortcut: Push…", exact: true });
     await expect(keyboardDialog.getByRole("textbox", { name: "First stroke" })).toBeFocused();
     await keyboardDialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await row.click({ button: "right" });
@@ -97,11 +95,11 @@ test("records a modified wheel gesture and runs the assigned action", async ({ w
   await page.keyboard.press("Meta+,");
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
   await settings.getByRole("treeitem", { name: "Keymap", exact: true }).click();
-  await settings.getByRole("textbox", { name: "Search actions" }).fill("Find Action");
-  const row = settings.getByRole("tree", { name: "Actions" }).getByRole("treeitem", { name: /Find Action/ });
+  await settings.getByRole("textbox", { name: "Search actions" }).fill("Push");
+  const row = settings.getByRole("tree", { name: "Actions" }).getByRole("treeitem", { name: /^Push…/ });
   await row.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Add Mouse Shortcut", exact: true }).click();
-  const recorder = page.getByRole("dialog", { name: "Mouse Shortcut: Find Action…", exact: true });
+  const recorder = page.getByRole("dialog", { name: "Mouse Shortcut: Push…", exact: true });
   const pad = recorder.getByRole("textbox", { name: "Mouse shortcut" });
   await pad.hover();
   const scrollUp = async () => {
@@ -111,17 +109,23 @@ test("records a modified wheel gesture and runs the assigned action", async ({ w
   };
   await scrollUp();
   await expect(pad).toHaveText("⌃Wheel Up");
-  const search = page.getByRole("dialog", { name: "Search Everywhere", exact: true });
-  await expect(search).toBeHidden();
+  await page.evaluate(async () => {
+    const path = "/src/platform/actions.ts";
+    const { onActionExecuted } = await import(/* @vite-ignore */ path);
+    (window as Window & { __pushCount?: number }).__pushCount = 0;
+    onActionExecuted((id: string) => {
+      if (id === "vcs.push") (window as Window & { __pushCount?: number }).__pushCount!++;
+    });
+  });
   await recorder.getByRole("button", { name: "OK", exact: true }).click();
   await expect(row).toContainText("⌃Wheel Up");
   await settings.getByRole("button", { name: "OK", exact: true }).click();
   await expect(settings).toBeHidden();
   await page.mouse.move(700, 450);
   await page.mouse.wheel(0, 120);
-  await expect(search).toBeHidden();
+  await expect.poll(() => page.evaluate(() => (window as Window & { __pushCount?: number }).__pushCount)).toBe(0);
   await scrollUp();
-  await expect(search).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as Window & { __pushCount?: number }).__pushCount)).toBe(1);
 });
 
 test("rectangular drag remains configurable after removal and saves a middle mouse binding", async ({
@@ -171,11 +175,11 @@ test("the action search also finds actions by typed shortcut text", async ({ wor
   await settings.getByRole("treeitem", { name: "Keymap", exact: true }).click();
   const search = settings.getByRole("textbox", { name: "Search actions", exact: true });
   const actions = settings.getByRole("tree", { name: "Actions" });
-  const goToFile = actions.getByRole("treeitem", { name: /Go to File/ });
-  for (const query of ["cmd+shift+o", "Shift+Meta+O", "⇧⌘O"]) {
+  const goToFile = actions.getByRole("treeitem", { name: /^Push…/ });
+  for (const query of ["cmd+shift+k", "Shift+Meta+K", "⇧⌘K"]) {
     await search.fill(query);
     await expect(goToFile).toBeVisible();
-    await expect(actions.getByRole("treeitem", { name: /Recent Files/ })).toHaveCount(0);
+    await expect(actions.getByRole("treeitem", { name: /Show Diff/ })).toHaveCount(0);
   }
   const shots = process.env.OPENIDEA_E2E_SHOTS;
   if (shots) await settings.screenshot({ path: `${shots}/after.png`, animations: "disabled" });

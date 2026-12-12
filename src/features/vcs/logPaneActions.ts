@@ -24,7 +24,6 @@ import {
   compareChangesWithLocal,
   getFromRevision,
   historyFileChanges,
-  openChangeSource,
   revertSelectedChanges,
   showChangesDiff,
   useLogChanges,
@@ -272,17 +271,6 @@ function logPaneActions(): Action[] {
       when: LOG,
       hidden: true,
       run: ({ arg }) => void compareChangesWithLocal(changesArg(arg), "before"),
-    },
-    {
-      id: "vcs.log.changes.jumpToSource",
-      title: "Jump to Source",
-      category: "Git Log",
-      icon: "edit",
-      when: LOG,
-      hidden: true,
-      run: ({ arg }) => {
-        for (const c of changesArg(arg)) if (c.after) void openChangeSource(c);
-      },
     },
     {
       id: "vcs.log.changes.openRepositoryVersion",

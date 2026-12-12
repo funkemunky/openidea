@@ -42,7 +42,6 @@ impl Fixture {
         git(&root, &["commit", "-am", "other"]);
         git(&root, &["switch", "main"]);
         let host = Host::new(common::host_config(&base));
-        host.trust.decide(&root, true, false).unwrap();
         let project = host.open_project("main", &root).unwrap();
         for _ in 0..500 {
             if !project.repos().is_empty() {
@@ -172,9 +171,9 @@ async fn linked_editor_files_use_target_history_and_unsaved_text() {
     }
     project.settings.set(SettingsScope::Project, "vcs.mappings.excluded", serde_json::json!([])).unwrap();
     project.settings.set(SettingsScope::Project, "vcs.git.enabled", serde_json::json!(false)).unwrap();
-    assert!(!vcs::vcs_linked_file_has_history(&host, "main", directory_link_file.clone()).await.unwrap());
-    assert!(vcs::vcs_line_hunks(&host, "main", directory_link_file.clone()).await.is_err());
-    assert!(vcs::vcs_blame(&host, "main", directory_link_file, None, None).await.is_err());
+    assert!(vcs::vcs_linked_file_has_history(&host, "main", directory_link_file.clone()).await.unwrap());
+    vcs::vcs_line_hunks(&host, "main", directory_link_file.clone()).await.unwrap();
+    vcs::vcs_blame(&host, "main", directory_link_file, None, None).await.unwrap();
     host.close_project("main");
 }
 

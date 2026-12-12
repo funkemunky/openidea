@@ -5,11 +5,11 @@
  * baseline.
  *
  *   pnpm perf                     all scenarios, 3 measured runs each
- *   pnpm perf -- --only typing,scroll --runs 5
+ *   pnpm perf -- --only gitLog,combinedDiff --runs 5
  *   pnpm perf -- --cpu 4          4× CPU slowdown (reported, budgets not enforced)
  *   pnpm perf -- --save-baseline  store this run as target/perf/baseline-<cpu>x.json
- *   pnpm perf -- --only typing --trace   Chrome trace of the last run → target/perf/traces/
- *   pnpm perf -- --only typing --profile --unminified   CPU profile + top functions
+ *   pnpm perf -- --only gitLog --trace   Chrome trace of the last run → target/perf/traces/
+ *   pnpm perf -- --only gitLog --profile --unminified   CPU profile + top functions
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";

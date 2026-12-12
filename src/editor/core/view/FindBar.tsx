@@ -22,7 +22,6 @@ import {
   findNext,
   findPrevious,
   findScope,
-  findResultLines,
   isExcluded,
   regexValid,
   replaceAll,
@@ -39,17 +38,8 @@ import {
 import styles from "./EditorArea.module.css";
 import { executeAction } from "@/platform/actions";
 import { setContext } from "@/platform/context";
-import { showFindResults, type FindResultsSource } from "@/workbench/contributions";
-import { relativePath, useProject } from "@/platform/project";
 import { tx } from "@/platform/i18n";
-import {
-  bindingsFor,
-  formatBinding,
-  hasPrimaryModifier,
-  normalizeBinding,
-  registerKeyClaim,
-  shortcutLabel,
-} from "@/platform/keymap";
+import { formatBinding, hasPrimaryModifier, shortcutLabel } from "@/platform/keymap";
 
 /**
  * The last search (IDEA's find-in-file model): a newly opened bar starts from it and ⌘G
@@ -101,7 +91,6 @@ export interface FindTarget {
   watch(fn: (u: { docChanged: boolean; selectionSet: boolean }) => void): () => void;
   /** Still open: an unmount that isn't a close (React's dev-mode remount) keeps the highlights. */
   isOpen(): boolean;
-  results?(options: FindOptions): FindResultsSource | null;
   /** A diff pane's "Search In Changes" filter, kept by the diff (not the last search). */
   inChanges?: { get(): boolean; set(on: boolean): void };
 }
@@ -124,42 +113,6 @@ function tabTarget(tabId: string): FindTarget {
         return () => void slot.listeners.delete(fn);
       },
       isOpen: () => !!useFindBars.getState()[tabId],
-      results(options) {
-        const slot = editorController().slotFor(tabId);
-        if (!slot) return null;
-        const state = slot.currentState();
-        const scope = state.field(findScope, false) ?? { from: 0, to: state.doc.length };
-        const path = slot.ctx.path;
-        const root = useProject.getState().project?.root;
-        return {
-          title: tx`Occurrences of '${options.search}'`,
-          query: {
-            pattern: options.search,
-            isRegex: options.regexp,
-            caseSensitive: options.caseSensitive,
-            wholeWord: options.wholeWord,
-            context: options.context,
-            include: [],
-            exclude: [],
-            scope: { kind: "files", paths: [path] },
-            maxMatches: 0,
-          },
-          read: () => {
-            const current = slot.disposed ? state : slot.currentState();
-            return {
-              path,
-              relPath: root ? relativePath(root, path) : path,
-              matches: findResultLines(
-                current,
-                options,
-                state.field(findScope, false)
-                  ? (current.field(findScope, false) ?? scope)
-                  : { from: 0, to: current.doc.length },
-              ),
-            };
-          },
-        };
-      },
     };
     tabTargets.set(tabId, target);
   }
@@ -172,18 +125,6 @@ let focusedTarget: FindTarget | undefined;
 
 export function findPanelTarget(arg?: unknown): FindTarget | undefined {
   return typeof arg === "string" ? panelTargets.get(arg) : focusedTarget;
-}
-
-export function openFindBarResults(arg?: unknown) {
-  const target = findPanelTarget(arg);
-  if (!target) return;
-  const opts = optionsOf(target.id);
-  if (!opts.search || (opts.regexp && !regexValid(opts.search))) return;
-  const source = target.results?.({ ...opts });
-  if (source?.read().matches.length) {
-    rememberQuery(target.id, false);
-    showFindResults(source);
-  }
 }
 
 /** Longest selection that becomes the query. */
@@ -433,35 +374,9 @@ export function FindPanel({ target, version, replace, seq, onReplaceShown, onClo
       if (focusedTarget === target) {
         focusedTarget = undefined;
         setContext("findBarFocus", false);
-        setContext("findBarHasResults", false);
       }
     };
   }, [id, target]);
-
-  useEffect(() => {
-    if (focusedTarget === target)
-      setContext(
-        "findBarHasResults",
-        !!target.results && !!opts.search && (!opts.regexp || regexValid(opts.search)) && !!count?.total,
-      );
-  }, [target, opts, count]);
-
-  // Reserve this bar's shortcut even when there are no results to export.
-  useEffect(
-    () =>
-      registerKeyClaim((e, stroke) => {
-        if (
-          !panelRef.current?.contains(e.target as Node) ||
-          !bindingsFor("find.openInWindow").some((binding) => normalizeBinding(binding) === stroke)
-        )
-          return false;
-        e.preventDefault();
-        e.stopPropagation();
-        void executeAction("find.openInWindow", id);
-        return true;
-      }),
-    [id],
-  );
 
   // Opening (or ⌘F again): focus + select the field.
   useLayoutEffect(() => {
@@ -628,13 +543,6 @@ export function FindPanel({ target, version, replace, seq, onReplaceShown, onClo
   ];
   const invoke = (action: string) => void executeAction(action, id);
   const moreItems: MenuItem[] = [
-    {
-      label: "Open Results in Find Window",
-      shortcut: shortcutLabel("find.openInWindow"),
-      disabled: !target.results || !opts.search || invalid || !count?.total,
-      run: () => invoke("find.openInWindow"),
-    },
-    { kind: "separator" },
     { kind: "header", label: "Multiple Cursors" },
     ...(
       [
@@ -655,10 +563,6 @@ export function FindPanel({ target, version, replace, seq, onReplaceShown, onClo
         onFocusCapture={() => {
           focusedTarget = target;
           setContext("findBarFocus", true);
-          setContext(
-            "findBarHasResults",
-            !!target.results && !!opts.search && (!opts.regexp || regexValid(opts.search)) && !!count?.total,
-          );
         }}
         onBlurCapture={(e) => {
           if (!panelRef.current?.contains(e.relatedTarget as Node | null)) setContext("findBarFocus", false);

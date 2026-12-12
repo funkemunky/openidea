@@ -8,7 +8,6 @@
  * at either level (`ide:<key>` / `project:<key>`).
  * Mirrors `ide-core::inspection_settings`.
  */
-import { create } from "zustand";
 import type { Diagnostic, Severity } from "@/bindings";
 import { useProject } from "./project";
 
@@ -476,11 +475,6 @@ export function diagnosticInspection(producer: string, d: Pick<Diagnostic, "code
   return d.code ? { id: codeInspectionId(base, d.code), name: `${name} ${d.code}` } : { id: base, name };
 }
 
-/** The `# noinspection` id of inspection `id`, if it can be suppressed that way. */
-export function suppressIdOf(id: string): string | undefined {
-  return BUILTIN_BY_ID.get(id)?.suppressId;
-}
-
 /** Inspection id of everything a producer reports. */
 export function producerInspectionId(producer: string): string {
   return BUILTIN_BY_PRODUCER.get(producer)?.id ?? `lsp:${producer}`;
@@ -574,11 +568,6 @@ export function activeProfileId(): ProfileId {
   return current().id;
 }
 
-/** Overrides of a named profile from the effective settings. */
-export function profileOverrides(id: ProfileId): ProfileOverrides {
-  return overridesOf(inspectionSettings(), id);
-}
-
 /** Validated inspection settings (effective). */
 export function inspectionSettings(): InspectionSettingsValid {
   return validateInspections(obj(useProject.getState().settings).inspections);
@@ -635,12 +624,6 @@ function loadSeen(): Map<string, SeenCode> {
   return seen;
 }
 
-/**
- * Names of the producers that aren't language servers, for Settings ›
- * Inspections: plugins (`plugin:<id>`) by their names.
- */
-export const useProducerNames = create<{ names: ReadonlyMap<string, string> }>(() => ({ names: new Map() }));
-
 /** Records the codes of a producer's diagnostics (persisted, shared with the Settings window). */
 export function noteDiagnosticCodes(producer: string, items: readonly Diagnostic[]) {
   if (!producer) return;
@@ -663,13 +646,4 @@ export function noteDiagnosticCodes(producer: string, items: readonly Diagnostic
       // Ignored: see loadSeen.
     }
   }, 1000);
-}
-
-/** Codes seen in any window (re-read from storage, merged with this window's unsaved ones). */
-export function seenDiagnosticCodes(): SeenCode[] {
-  const mine = seen;
-  seen = null;
-  const map = loadSeen();
-  for (const [k, v] of mine ?? []) if (!map.has(k)) map.set(k, v);
-  return [...map.values()];
 }

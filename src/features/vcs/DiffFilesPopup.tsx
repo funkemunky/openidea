@@ -1,7 +1,7 @@
 /**
  * The files counter's popup of a diff chain ("2/5 files"), as IntelliJ's `GoToChangePopupUtil`:
  * the chain's files under the change-tree group each came from (Staged / Unstaged, a change
- * list), grouped like the Commit tree by repository, module and directory, with its own Group
+ * list), grouped like the Commit tree by repository and directory, with its own Group
  * By options, Expand All / Collapse All and speed search. Picking one shows it in place of the
  * current diff.
  */
@@ -13,7 +13,6 @@ import { useProject } from "@/platform/project";
 import { fileIconName, Icon, IconButton, Popup, Tree, showContextMenu, type PopupAnchor, type TreeHandle } from "@/ui";
 import { DEFAULT_LIST_NAME } from "./changelists";
 import { chainChangeTree, type ChainFile, type ChangeNode } from "./changes";
-import { useChangeModules } from "./changeModules";
 import { diffTitle, type DiffData } from "./diffInput";
 import { fileCount, KIND_COLOR, rootOf } from "./model";
 import { RepoColor } from "./RepoColor";
@@ -23,18 +22,17 @@ import styles from "./DiffEditor.module.css";
 interface Grouping {
   byDir: boolean;
   byRepo: boolean;
-  byModule: boolean;
 }
 
 const GROUPING_KEY = "openidea.vcs.diffFilesGrouping";
 
 function readGrouping(): Grouping {
-  const fallback = { byDir: true, byRepo: true, byModule: false };
+  const fallback = { byDir: true, byRepo: true };
   try {
     const stored = JSON.parse(localStorage.getItem(GROUPING_KEY) ?? "{}") as Record<string, unknown>;
     const flag = (key: keyof Grouping) =>
       typeof stored?.[key] === "boolean" ? (stored[key] as boolean) : fallback[key];
-    return { byDir: flag("byDir"), byRepo: flag("byRepo"), byModule: flag("byModule") };
+    return { byDir: flag("byDir"), byRepo: flag("byRepo") };
   } catch {
     return fallback;
   }
@@ -79,18 +77,17 @@ export function chainTree(
   grouping: Grouping,
   repos: readonly string[] = [],
   heads: Parameters<typeof chainChangeTree>[4] = {},
-  modules: Parameters<typeof chainChangeTree>[6] = [],
 ): { roots: ChangeNode[]; indexOf: Map<FileStatus, number> } {
   const files: ChainFile[] = chain.map((data) => ({ status: chainStatus(data), tag: data.tag }));
   const indexOf = new Map(files.map((file, i) => [file.status, i]));
   // Outside the project (or in a window without one) the files hang from the folder they share.
   const paths = chain.map((data) => data.path.replace(/\\/g, "/"));
   const base = root && paths.every((p) => p.startsWith(`${root}/`)) ? root : commonDir(paths);
-  // Repository and module rows only when every file is in a repository: a file outside them would
+  // Repository rows only when every file is in a repository: a file outside them would
   // get a row named after the project folder.
   const inRepos = paths.every((p) => !!rootOf(p, repos));
   const roots = inRepos
-    ? chainChangeTree(files, base, grouping.byDir, repos, heads, grouping.byRepo, modules, grouping.byModule)
+    ? chainChangeTree(files, base, grouping.byDir, repos, heads, grouping.byRepo)
     : chainChangeTree(files, base, grouping.byDir);
   // A chain can list one path twice under the same group (a multi-selection of both staging
   // sides): its rows are keyed by their place in the chain.
@@ -123,11 +120,10 @@ export function DiffFilesPopup({
   const root = useVcs((s) => s.root) ?? useProject.getState().project?.root ?? "";
   const repos = useVcs((s) => s.roots);
   const heads = useVcs((s) => s.heads);
-  const modules = useChangeModules();
   const grouping = useGrouping();
   const { roots, indexOf } = useMemo(
-    () => chainTree(chain, root, grouping, repos, heads, modules),
-    [chain, root, grouping, repos, heads, modules],
+    () => chainTree(chain, root, grouping, repos, heads),
+    [chain, root, grouping, repos, heads],
   );
   const folderKeys = useMemo(() => {
     const keys: string[] = [];
@@ -170,9 +166,6 @@ export function DiffFilesPopup({
       ...(repos.length > 1
         ? [{ label: "Repository", checked: grouping.byRepo, run: () => setGrouping({ byRepo: !grouping.byRepo }) }]
         : []),
-      ...(modules.length > 0
-        ? [{ label: "Module", checked: grouping.byModule, run: () => setGrouping({ byModule: !grouping.byModule }) }]
-        : []),
     ]);
   };
   return (
@@ -210,21 +203,13 @@ export function DiffFilesPopup({
         renderIcon={(n) =>
           n.repository ? (
             <RepoColor root={n.repository} fallback={<Icon name="folder" size={16} />} />
-          ) : n.module ? (
-            <Icon name="module" size={16} />
           ) : n.type === "group" ? null : (
             <Icon name={n.type === "dir" ? "folder" : fileIconName(n.label, n.path ?? null)} size={16} />
           )
         }
         getColor={(n) => (n.type === "file" && n.kind ? KIND_COLOR[n.kind] : undefined)}
         getDetail={(n) => (
-          <span className={styles.filesPopupDetail}>
-            {n.type === "file"
-              ? n.detail
-              : n.module && n.detail
-                ? `${fileCount(n.files.length)} ${n.detail}`
-                : fileCount(n.files.length)}
-          </span>
+          <span className={styles.filesPopupDetail}>{n.type === "file" ? n.detail : fileCount(n.files.length)}</span>
         )}
         getTooltip={(n) => {
           const index = n.type === "file" && n.files[0] ? indexOf.get(n.files[0]) : undefined;

@@ -154,9 +154,10 @@ test("Refresh (Cmd+R) refreshes the visible Git Log and File History repositorie
     .toBeGreaterThan(signatureCalls.length);
   await expect(first).toBeVisible();
 
-  await page.getByRole("treeitem", { name: "README.md", exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Git", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "Show History", exact: true }).click();
+  await page.evaluate(async () => {
+    const actions = "/src/platform/actions.ts";
+    await (await import(/* @vite-ignore */ actions)).executeAction("vcs.showHistory", "/dev/acme-api/README.md");
+  });
   const historyTab = page.getByRole("tablist", { name: "Git" }).getByRole("tab", { name: /History: README.md/ });
   await expect(historyTab).toHaveAttribute("aria-selected", "true");
   await expect(first).toBeVisible();
@@ -186,9 +187,10 @@ test("Ctrl+L toggles focus between Git Log filters and commits, including File H
   await page.keyboard.press("Control+L");
   await expect(commits).toBeFocused();
 
-  await page.getByRole("treeitem", { name: "README.md", exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Git", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "Show History", exact: true }).click();
+  await page.evaluate(async () => {
+    const actions = "/src/platform/actions.ts";
+    await (await import(/* @vite-ignore */ actions)).executeAction("vcs.showHistory", "/dev/acme-api/README.md");
+  });
   const historyTab = page.getByRole("tablist", { name: "Git" }).getByRole("tab", { name: /History: README.md/ });
   await expect(historyTab).toHaveAttribute("aria-selected", "true");
   await expect(filter).toBeVisible();

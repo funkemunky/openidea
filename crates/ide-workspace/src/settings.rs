@@ -356,6 +356,8 @@ impl SettingsStore {
             }
         }
         let mut settings: Settings = serde_json::from_value(merged).unwrap_or_default();
+        // Git is the application’s core function, including for settings saved by older releases.
+        settings.vcs.git.enabled = true;
         if let Some(root) = self.project_file.as_deref().and_then(Path::parent).and_then(Path::parent)
             && let Ok(Some(workspace)) = crate::workspace::Workspace::load(root)
             && workspace.is_container(root)
@@ -838,6 +840,16 @@ struct SettingsBundle {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn old_disabled_git_setting_does_not_disable_repository_management() {
+        let config = tempfile::tempdir().unwrap();
+        std::fs::write(config.path().join("settings.toml"), "[vcs.git]\nenabled = false\n").unwrap();
+        let store = SettingsStore::load(config.path(), None);
+        assert!(store.effective().vcs.git.enabled);
+        assert!(store.reload().vcs.git.enabled);
+        assert!(!store.layer(SettingsScope::Global).vcs.git.enabled);
+    }
 
     #[test]
     fn initializes_global_locale_once() {

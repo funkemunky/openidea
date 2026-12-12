@@ -34,8 +34,6 @@ Cargo workspace 由 `crates/*` 加 `src-tauri` 组成（见根目录 `Cargo.toml
 | `ide-lsp`      | 语言服务器管理：按服务器和工作区根目录懒启动、文档同步、把各项请求映射为 IDE 类型、合并同一语言多个服务器的结果。包含 JDT LS 集成。                       |
 | `ide-index`    | 后台项目索引（文件与符号），持久化在 redb，用 nucleo 做模糊查询。查询基于已索引的部分立即应答；`IdeEvent::IndexState` 报告索引完成。                      |
 | `ide-search`   | 基于 ripgrep 引擎 crate 的 Find / Replace in Files。                                                                                                      |
-| `ide-analysis` | 基于语法树的项目级分析：Locate Duplicates 和结构化搜索/替换。                                                                                             |
-| `ide-spell`    | 拼写检查（注释、字符串、声明的名称）：内置 Hunspell en_US / en_GB 词典、编程术语表、用户词典。                                                            |
 
 ## 运行、调试与构建
 
@@ -44,26 +42,22 @@ Cargo workspace 由 `crates/*` 加 `src-tauri` 组成（见根目录 `Cargo.toml
 | `ide-run`      | 运行配置：检测、持久化、进程生命周期和输出流。                                                                                                                                                         |
 | `ide-dap`      | Debug Adapter Protocol 客户端：会话、断点、线程、栈帧、变量、求值。                                                                                                                                    |
 | `ide-build`    | Maven、Gradle 工具窗口的模型（POM 解析、Gradle 任务列表、后台同步），以及 Maven、Gradle、Cargo、Go、TypeScript 的 Build Project。                                                                      |
-| `ide-coverage` | Run with Coverage：各覆盖率工具的启动方案和报告解析（lcov、Go cover profile、JaCoCo XML）。                                                                                                            |
-| `ide-profiler` | Run with Profiler：采样分析器的启动方案，并把各种输出统一成一个调用树模型。                                                                                                                            |
 | `ide-sdk`      | SDK 与工具链：解释器发现（Python、Node.js、Rust、Go、TypeScript）、virtualenv、pip，把选中的工具链应用到语言服务器、运行配置和终端。嵌入 `java/` 中的 JDT LS 扩展包 `java-usages` 和 `kotlin-bridge`。 |
 | `ide-tools`    | 语言服务器和调试适配器的安装器：注册表、检测、下载解压到托管的工具目录，从不需要 `sudo`。嵌入为 JDT LS 打过补丁的 Lombok agent。                                                                       |
 | `ide-terminal` | 基于原生 PTY 的集成终端会话（UI 中用 xterm.js 渲染）。                                                                                                                                                 |
 
 ## 工具与集成
 
-| Crate          | 职责                                                                                                  |
-| -------------- | ----------------------------------------------------------------------------------------------------- |
-| `ide-vcs`      | Git：读用 gitoxide，写用 git CLI。                                                                    |
-| `ide-github`   | 通过 `gh` CLI 处理 GitHub pull request。                                                              |
-| `ide-db`       | 数据库工具（SQLite、PostgreSQL、MySQL/MariaDB）：数据源、连接、元数据、查询、表编辑。                 |
-| `ide-http`     | HTTP Client：`.http` 请求文件、环境变量、执行、响应历史；后端所有 HTTP 客户端都在这里按代理设置构建。 |
-| `ide-docker`   | 通过 `docker` CLI 为 Services 工具窗口提供 Docker 支持。                                              |
-| `ide-android`  | 通过 `adb` CLI 提供 Android 设备和 logcat。                                                           |
-| `ide-notebook` | 原生 notebook 文档和自管的 Jupyter kernel 会话。                                                      |
-| `ide-agent`    | 基于 Agent Client Protocol 的编码 agent：任务、会话、worktree 及其时间线。                            |
-| `ide-mcp`      | 供 IDE 外部 AI agent 使用的 MCP 服务：`127.0.0.1` 上的 Streamable HTTP、发现文件和 stdio 桥接。       |
-| `ide-web`      | 在 `127.0.0.1` 上提供项目文件的内置静态 Web 服务，以及已安装浏览器的检测和启动。                      |
+| Crate         | 职责                                                                                                  |
+| ------------- | ----------------------------------------------------------------------------------------------------- |
+| `ide-vcs`     | Git：读用 gitoxide，写用 git CLI。                                                                    |
+| `ide-github`  | 通过 `gh` CLI 处理 GitHub pull request。                                                              |
+| `ide-db`      | 数据库工具（SQLite、PostgreSQL、MySQL/MariaDB）：数据源、连接、元数据、查询、表编辑。                 |
+| `ide-http`    | HTTP Client：`.http` 请求文件、环境变量、执行、响应历史；后端所有 HTTP 客户端都在这里按代理设置构建。 |
+| `ide-docker`  | 通过 `docker` CLI 为 Services 工具窗口提供 Docker 支持。                                              |
+| `ide-android` | 通过 `adb` CLI 提供 Android 设备和 logcat。                                                           |
+| `ide-agent`   | 基于 Agent Client Protocol 的编码 agent：任务、会话、worktree 及其时间线。                            |
+| `ide-mcp`     | 供 IDE 外部 AI agent 使用的 MCP 服务：`127.0.0.1` 上的 Streamable HTTP、发现文件和 stdio 桥接。       |
 
 ## 远程
 

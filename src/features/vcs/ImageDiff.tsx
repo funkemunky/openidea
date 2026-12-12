@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { onEditorEvent } from "@/editor/api";
-import { isSvgPath } from "@/features/viewers/fileKinds";
-import { useForwardFocus } from "@/features/viewers/forwardFocus";
+import { isSvgPath } from "@/platform/fileTypes";
+import { useForwardFocus } from "./forwardFocus";
 import { useT, useTx } from "@/platform/i18n";
 import { Button, IconButton, Select, T } from "@/ui";
 import { useEditorDocuments } from "@/workbench/contributions";

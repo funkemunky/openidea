@@ -179,7 +179,7 @@ test("Git Log separates commit message typography from compact metadata", async 
   const commits = page.getByRole("listbox", { name: "Commits" });
   await commits.getByRole("option").filter({ hasText: "Commit 1" }).first().click();
 
-  const message = page.locator("#message");
+  const message = page.getByTestId("git-log-details").getByTestId("message");
   const subject = message.getByText("Commit 1", { exact: true });
   const body = message.getByText("Update checkout totals after applying shipping discounts.", { exact: true });
   await expect(body).toHaveCSS("font-size", "18px");
@@ -569,7 +569,7 @@ test("Not Cherry-Picked Commits dims other rows while keeping unpicked commits r
   const color = await waiting.evaluate((el) => getComputedStyle(el).color);
   await expect(picked).toHaveCSS("color", color);
 
-  const view = page.getByRole("button", { name: "View Options", exact: true });
+  const view = page.getByTestId("commits").getByRole("button", { name: "View Options", exact: true });
   const highlight = page.getByRole("menuitemcheckbox", { name: "Not Cherry-Picked Commits" });
   await view.click();
   await expect(highlight).toHaveAttribute("aria-checked", "false");

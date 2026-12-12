@@ -1,9 +1,9 @@
-import { expect, openFromTree, test } from "./fixtures";
+import { expect, openChangedFile, test } from "./fixtures";
 
 test("multiline editor search keeps three visible lines and replaces with the full text", async ({
   workbench: page,
 }) => {
-  const editor = await openFromTree(page, "build.gradle.kts");
+  const editor = await openChangedFile(page, "build.gradle.kts");
   await page.setViewportSize({ width: 540, height: 500 });
   const content = editor.locator(".cm-content");
   const query = "currency=EUR\nregion=eu-west\npipeline=clearing\nmode=batch\ntimeout=30\nretries=2";

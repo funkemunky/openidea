@@ -7,7 +7,6 @@
 #![recursion_limit = "1024"]
 
 mod application_focus;
-mod built_in_server;
 mod cli;
 mod commands;
 #[cfg(debug_assertions)]
@@ -23,15 +22,10 @@ mod logging;
 #[cfg(target_os = "macos")]
 mod macos;
 mod menu;
-mod mobile;
 #[cfg(target_os = "macos")]
 mod page_swipe;
-mod plugin_web;
 #[cfg(target_os = "macos")]
 mod relaunch;
-mod remote_container;
-mod remote_dev;
-mod remote_wsl;
 mod system_notifications;
 
 mod state;
@@ -86,10 +80,22 @@ pub fn export_bindings(builder: &tauri_specta::Builder<tauri::Wry>) {
             &fresh,
         )
         .expect("failed to export TypeScript bindings");
-    let text = std::fs::read(&fresh).expect("exported TypeScript bindings");
+    let exported = std::fs::read_to_string(&fresh).expect("exported TypeScript bindings");
+    let text = exported.lines().map(str::trim_end).collect::<Vec<_>>().join("\n") + "\n";
     let _ = std::fs::remove_file(&fresh);
-    if std::fs::read(target).ok().as_deref() != Some(text.as_slice()) {
+    if std::fs::read(target).ok().as_deref() != Some(text.as_bytes()) {
         std::fs::write(target, text).expect("failed to write TypeScript bindings");
+    }
+}
+
+fn retired_headless_mode(args: &[String]) -> Option<i32> {
+    let args = args.iter().skip(1);
+    if args.clone().any(|arg| arg == "--scheduler") {
+        Some(0)
+    } else if args.into_iter().any(|arg| matches!(arg.as_str(), "--mcp-stdio" | "--swarm-mcp-stdio")) {
+        Some(1)
+    } else {
+        None
     }
 }
 
@@ -98,19 +104,13 @@ pub fn run() {
     ide_workspace::process::mark_start();
     #[cfg(windows)]
     windows_error_mode::quiet_error_dialogs();
-    if std::env::args().nth(1).as_deref() == Some(ide_mcp::SWARM_STDIO_FLAG) {
-        std::process::exit(ide_mcp::stdio::run_swarm());
+    // Previously installed automation services must not relaunch the GUI.
+    if let Some(code) = retired_headless_mode(&std::env::args().collect::<Vec<_>>()) {
+        std::process::exit(code);
     }
     let context = tauri::generate_context!();
     #[cfg(debug_assertions)]
     let context = dev::configure(context);
-    if let Some(project) = ide_mcp::stdio_request(&std::env::args().collect::<Vec<_>>()) {
-        let app_data = ide_host::data_dirs::data_dir(&context.config().identifier).unwrap_or_default();
-        std::process::exit(ide_mcp::stdio::run(&ide_mcp::discovery_path(&app_data), project));
-    }
-    if std::env::args().skip(1).any(|a| a == "--scheduler") {
-        std::process::exit(run_headless_scheduler(&context.config().identifier));
-    }
     // The `openidea` command: answer and exit, no UI.
     if let Some(code) = cli::run(&context.config().identifier) {
         std::process::exit(code);
@@ -125,12 +125,10 @@ pub fn run() {
     // A custom directory from Settings › System Settings › Caches applies here too
     // (`OPENIDEA_LOCAL_DATA_DIR` still wins), so tools resolve against the new root.
     let local_data_dir = ide_host::data_dirs::startup_local_data_dir(&context.config().identifier);
-    // Managed LSP/DAP installs; must run before other threads start and before PATH is cached.
+    // Add managed tools before other threads start and before PATH is cached.
     match &local_data_dir {
         Ok(data) => {
             ide_tools::extend_process_path(data);
-            ide_dap::adapter::set_tools_root(ide_tools::tools_dir(data));
-            ide_sdk::java::add_jdk_root(&ide_tools::jdk::jdks_dir(data));
         }
         Err(error) => tracing::error!("{error}"),
     }
@@ -180,8 +178,6 @@ pub fn run() {
     let app = app
         // Inert until an endpoint is configured (see `commands::window::app_check_update`).
         .plugin(tauri_plugin_updater::Builder::new().build());
-    // Files of plugins' web views, for their sandboxed frames.
-    let app = app.register_asynchronous_uri_scheme_protocol(plugin_web::SCHEME, plugin_web::handle);
     // E2E automation bridge (Tauri MCP), debug builds only, localhost only.
     #[cfg(debug_assertions)]
     let app = app.plugin(tauri_plugin_mcp_bridge::Builder::new().bind_address("127.0.0.1").build());
@@ -195,242 +191,192 @@ pub fn run() {
     let invoke = Arc::new(move |request: tauri::ipc::Invoke| {
         if request.message.command() == "user_font_data" { raw_invoke(request) } else { typed_invoke(request) }
     });
-    app.invoke_handler(move |request| {
-        let webview = request.message.webview_ref();
-        if let Some(state) = webview.try_state::<AppState>() {
-            let label = AppState::owner_window(webview.label());
-            let command = request.message.command();
-            let authorized = match commands::trust_of(command) {
-                Some(trust) => match state.remote_dev.get(label) {
-                    Some(connection) => connection.authorize(&state.host.trust, trust),
-                    None => state.host.authorize(webview.label(), trust),
-                },
-                // Tauri's own commands (events, channels, windows, the plugins `lib.rs` adds).
-                None if command.starts_with("plugin:") => Ok(()),
-                None => Err(ide_core::IdeError::not_found(format!("no command {command}"))),
+    app.invoke_handler(move |request| invoke(request))
+        .setup(move |app| {
+            builder.mount_events(app);
+            #[cfg(windows)]
+            tauri::async_runtime::spawn_blocking(|| {
+                if let Ok(exe) = tauri::utils::platform::current_exe() {
+                    ide_tools::portable_update::cleanup(&exe);
+                }
+            });
+            // An unusable directory variable stops the start with a message, never a silent fallback.
+            let identifier = app.config().identifier.clone();
+            let local_data_dir = local_data_dir.and_then(|dir| {
+                ide_host::data_dirs::config_dir(&identifier)?;
+                ide_host::data_dirs::data_dir(&identifier)?;
+                Ok(dir)
+            });
+            let local_data_dir = match local_data_dir {
+                Ok(dir) => dir,
+                Err(error) => {
+                    use tauri_plugin_dialog::DialogExt;
+                    let handle = app.handle().clone();
+                    app.dialog()
+                        .message(error)
+                        .title("OpenIDEA")
+                        .kind(tauri_plugin_dialog::MessageDialogKind::Error)
+                        .show(move |_| handle.exit(1));
+                    return Ok(());
+                }
             };
-            if let Err(error) = authorized {
-                request.resolver.reject(error);
-                return true;
-            }
-        }
-        invoke(request)
-    })
-    .setup(move |app| {
-        builder.mount_events(app);
-        #[cfg(windows)]
-        tauri::async_runtime::spawn_blocking(|| {
-            if let Ok(exe) = tauri::utils::platform::current_exe() {
-                ide_tools::portable_update::cleanup(&exe);
-            }
-        });
-        // An unusable directory variable stops the start with a message, never a silent fallback.
-        let identifier = app.config().identifier.clone();
-        let local_data_dir = local_data_dir.and_then(|dir| {
-            ide_host::data_dirs::config_dir(&identifier)?;
-            ide_host::data_dirs::data_dir(&identifier)?;
-            Ok(dir)
-        });
-        let local_data_dir = match local_data_dir {
-            Ok(dir) => dir,
-            Err(error) => {
-                use tauri_plugin_dialog::DialogExt;
-                let handle = app.handle().clone();
-                app.dialog()
-                    .message(error)
-                    .title("OpenIDEA")
-                    .kind(tauri_plugin_dialog::MessageDialogKind::Error)
-                    .show(move |_| handle.exit(1));
-                return Ok(());
-            }
-        };
-        let state = AppState::new(app.handle().clone(), local_data_dir)?;
-        let windows = app.state::<WindowsState>();
-        if let Ok(cwd) = std::env::current_dir() {
-            match windows::cli_launch(&std::env::args().collect::<Vec<_>>(), &cwd) {
-                Ok(Some(launch)) => windows.set_launch("main", launch),
-                Ok(None) => {}
-                Err(error) => windows::report_cli_error(app.handle(), error),
-            }
-        }
-        let menu_state = menu::MenuState::default();
-        menu::install(app.handle(), &menu_state, &state.recent.list());
-        app.manage(state);
-        mobile::start_if_paired(app.handle());
-        {
-            let state = app.state::<AppState>();
-            state.host.mcp.apply(&state.host);
-            let port = state.host.global_settings.effective().debugger.built_in_server_port;
-            state.built_in_server.apply(app.handle().clone(), state.host.clone(), port);
-        }
-        #[cfg(windows)]
-        if let Err(error) = windows::allow_external_launches(app.handle()) {
-            windows::report_cli_error(app.handle(), error);
-        }
-        app.manage(application_focus::ApplicationFocus::default());
-        system_notifications::init(app.handle());
-        #[cfg(target_os = "macos")]
-        macos::intercept_system_quit(app.handle());
-        #[cfg(target_os = "macos")]
-        if let Some(mtm) = objc2::MainThreadMarker::new() {
-            macos::prepare_window_tabbing(mtm);
-        }
-        #[cfg(target_os = "macos")]
-        application_focus::observe(app.handle());
-        app.manage(menu_state);
-        cli::serve(app.handle(), &app.config().identifier);
-        if let Some(paths) = setup_opens.lock().take() {
-            windows::open_paths_at_launch(app.handle(), paths);
-        }
-        app.on_menu_event(on_menu_event);
-        windows::create_main_window(app.handle())?;
-        windows::ready_for_cli(app.handle());
-        jump_list::refresh(app.handle(), app.state::<AppState>().recent.list());
-        Ok(())
-    })
-    .on_window_event(|window, event| match event {
-        tauri::WindowEvent::CloseRequested { .. } => {
-            // Close and exit paths are logged: a window that closes on its own is otherwise silent.
-            let quitting = window.try_state::<WindowsState>().is_some_and(|w| w.quitting());
-            tracing::info!(window = window.label(), quitting, "window close requested");
-            // A dead web engine never answers the page's close handler: close the window here.
-            #[cfg(windows)]
-            if windows_webview_recovery::browser_failed(window.app_handle()) {
-                let _ = window.destroy();
-                return;
-            }
-            #[cfg(target_os = "linux")]
-            linux_window_state::save_before_close(window.app_handle());
-            if let Some(w) = window.try_state::<WindowsState>() {
-                w.close_requested(window.label());
-            }
-        }
-        tauri::WindowEvent::Focused(true) => {
-            application_focus::changed(window.app_handle(), true);
-            #[cfg(windows)]
-            window_display::remember(window);
-            if let Some(w) = window.try_state::<WindowsState>() {
-                w.focused(window.label());
-            }
-            #[cfg(target_os = "macos")]
-            window_groups::focused(window.app_handle(), window.label());
-        }
-        tauri::WindowEvent::Focused(false) => application_focus::changed(window.app_handle(), false),
-        tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
-            window_groups::frame_changed(window.app_handle(), window.label());
-            #[cfg(windows)]
-            if matches!(event, tauri::WindowEvent::Moved(_)) {
-                window_display::remember(window);
-            }
-        }
-        tauri::WindowEvent::Destroyed => {
-            // Also release a view that failed during startup, before the parent could watch it.
-            if let Some(state) = window.try_state::<AppState>()
-                && let Ok(project) = state.host.project(window.label())
-            {
-                project.agents.unsubscribe(window.label());
-            }
-            window_zoom::forget(window.label());
-            if let Some(menu_state) = window.try_state::<menu::MenuState>() {
-                menu_state.disabled_by_window.lock().remove(window.label());
-            }
-            #[cfg(target_os = "macos")]
-            {
-                page_swipe::forget(window.label());
-                titlebar::forget(window);
-            }
-            if windows::auxiliary_parent(window.label()).is_none() {
-                tracing::info!(window = window.label(), "project window closed");
-                window_groups::destroyed(window.app_handle(), window.label());
-                windows::close_auxiliary_windows(window.app_handle(), window.label());
-                if let Some(state) = window.try_state::<AppState>() {
-                    #[cfg(target_os = "macos")]
-                    if let Some(w) = window.try_state::<WindowsState>() {
-                        let settings = ide_host::ops::project::settings_get(&state.host, window.label());
-                        let keep_for_automations = state.host.automations.keeps_local_host_alive(&state.host);
-                        w.keep_alive.store(
-                            settings.general.close_without_welcome || keep_for_automations,
-                            std::sync::atomic::Ordering::SeqCst,
-                        );
-                    }
-                    let reason = match window.try_state::<WindowsState>() {
-                        Some(w) if w.restart_requested() => ide_agent::AgentShutdownReason::Restart,
-                        Some(w) if w.quitting() => ide_agent::AgentShutdownReason::Quit,
-                        _ => ide_agent::AgentShutdownReason::WindowClose,
-                    };
-                    state.updates.forget_window(window.label());
-                    state.close_project_with(window.label(), reason);
-                    state.plugins.forget_client(window.label());
+            let state = AppState::new(app.handle().clone(), local_data_dir)?;
+            let windows = app.state::<WindowsState>();
+            if let Ok(cwd) = std::env::current_dir() {
+                match windows::cli_launch(&std::env::args().collect::<Vec<_>>(), &cwd) {
+                    Ok(Some(launch)) => windows.set_launch("main", launch),
+                    Ok(None) => {}
+                    Err(error) => windows::report_cli_error(app.handle(), error),
                 }
             }
-            if let Some(w) = window.try_state::<WindowsState>() {
-                w.forget(window.label());
+            let menu_state = menu::MenuState::default();
+            menu::install(app.handle(), &menu_state, &state.recent.list());
+            app.manage(state);
+            #[cfg(windows)]
+            if let Err(error) = windows::allow_external_launches(app.handle()) {
+                windows::report_cli_error(app.handle(), error);
             }
-            if windows::auxiliary_parent(window.label()).is_none() {
-                windows::continue_quit(window.app_handle(), Some(window.label()));
+            app.manage(application_focus::ApplicationFocus::default());
+            system_notifications::init(app.handle());
+            #[cfg(target_os = "macos")]
+            macos::intercept_system_quit(app.handle());
+            #[cfg(target_os = "macos")]
+            if let Some(mtm) = objc2::MainThreadMarker::new() {
+                macos::prepare_window_tabbing(mtm);
             }
-        }
-        _ => {}
-    })
-    .build(context)
-    .expect("error while running OpenIDEA")
-    .run(move |app, event| {
-        #[cfg(target_os = "macos")]
-        match &event {
-            tauri::RunEvent::ExitRequested { code: None, api, .. }
-                if app.state::<WindowsState>().keep_alive.load(std::sync::atomic::Ordering::SeqCst)
-                    && !app.state::<WindowsState>().quitting() =>
-            {
-                api.prevent_exit();
+            #[cfg(target_os = "macos")]
+            application_focus::observe(app.handle());
+            app.manage(menu_state);
+            cli::serve(app.handle(), &app.config().identifier);
+            if let Some(paths) = setup_opens.lock().take() {
+                windows::open_paths_at_launch(app.handle(), paths);
             }
-            tauri::RunEvent::Reopen { has_visible_windows: false, .. }
-                if windows::project_window_labels(app).is_empty() =>
-            {
-                windows::spawn_window(app, None);
+            app.on_menu_event(on_menu_event);
+            windows::create_main_window(app.handle())?;
+            windows::ready_for_cli(app.handle());
+            jump_list::refresh(app.handle(), app.state::<AppState>().recent.list());
+            Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { .. } => {
+                // Close and exit paths are logged: a window that closes on its own is otherwise silent.
+                let quitting = window.try_state::<WindowsState>().is_some_and(|w| w.quitting());
+                tracing::info!(window = window.label(), quitting, "window close requested");
+                // A dead web engine never answers the page's close handler: close the window here.
+                #[cfg(windows)]
+                if windows_webview_recovery::browser_failed(window.app_handle()) {
+                    let _ = window.destroy();
+                    return;
+                }
+                #[cfg(target_os = "linux")]
+                linux_window_state::save_before_close(window.app_handle());
+                if let Some(w) = window.try_state::<WindowsState>() {
+                    w.close_requested(window.label());
+                }
+            }
+            tauri::WindowEvent::Focused(true) => {
+                application_focus::changed(window.app_handle(), true);
+                #[cfg(windows)]
+                window_display::remember(window);
+                if let Some(w) = window.try_state::<WindowsState>() {
+                    w.focused(window.label());
+                }
+                #[cfg(target_os = "macos")]
+                window_groups::focused(window.app_handle(), window.label());
+            }
+            tauri::WindowEvent::Focused(false) => application_focus::changed(window.app_handle(), false),
+            tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+                window_groups::frame_changed(window.app_handle(), window.label());
+                #[cfg(windows)]
+                if matches!(event, tauri::WindowEvent::Moved(_)) {
+                    window_display::remember(window);
+                }
+            }
+            tauri::WindowEvent::Destroyed => {
+                window_zoom::forget(window.label());
+                if let Some(menu_state) = window.try_state::<menu::MenuState>() {
+                    menu_state.disabled_by_window.lock().remove(window.label());
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    page_swipe::forget(window.label());
+                    titlebar::forget(window);
+                }
+                if windows::auxiliary_parent(window.label()).is_none() {
+                    tracing::info!(window = window.label(), "project window closed");
+                    window_groups::destroyed(window.app_handle(), window.label());
+                    windows::close_auxiliary_windows(window.app_handle(), window.label());
+                    if let Some(state) = window.try_state::<AppState>() {
+                        #[cfg(target_os = "macos")]
+                        if let Some(w) = window.try_state::<WindowsState>() {
+                            let settings = ide_host::ops::project::settings_get(&state.host, window.label());
+                            w.keep_alive
+                                .store(settings.general.close_without_welcome, std::sync::atomic::Ordering::SeqCst);
+                        }
+                        state.updates.forget_window(window.label());
+                        state.close_project(window.label());
+                    }
+                }
+                if let Some(w) = window.try_state::<WindowsState>() {
+                    w.forget(window.label());
+                }
+                if windows::auxiliary_parent(window.label()).is_none() {
+                    windows::continue_quit(window.app_handle(), Some(window.label()));
+                }
             }
             _ => {}
-        }
-        #[cfg(target_os = "macos")]
-        if let tauri::RunEvent::Opened { urls } = &event {
-            let paths = windows::opened_paths(urls);
-            if app.try_state::<AppState>().is_some() {
-                windows::open_paths(app, paths);
-            } else {
-                early_opens.lock().get_or_insert_default().extend(paths);
-            }
-        }
-        #[cfg(not(target_os = "macos"))]
-        let _ = &early_opens;
-        if let tauri::RunEvent::ExitRequested { code, .. } = &event {
-            tracing::info!(?code, "exit requested");
-        }
-        if let tauri::RunEvent::Exit = event {
+        })
+        .build(context)
+        .expect("error while running OpenIDEA")
+        .run(move |app, event| {
             #[cfg(target_os = "macos")]
-            windows::flush_auxiliary_geometry(app);
-            let restart = app.try_state::<WindowsState>().is_some_and(|w| w.restart_requested());
-            tracing::info!(restart, "exiting");
-            if let Some(state) = app.try_state::<AppState>() {
-                let reason = if restart {
-                    ide_agent::AgentShutdownReason::Restart
+            match &event {
+                tauri::RunEvent::ExitRequested { code: None, api, .. }
+                    if app.state::<WindowsState>().keep_alive.load(std::sync::atomic::Ordering::SeqCst)
+                        && !app.state::<WindowsState>().quitting() =>
+                {
+                    api.prevent_exit();
+                }
+                tauri::RunEvent::Reopen { has_visible_windows: false, .. }
+                    if windows::project_window_labels(app).is_empty() =>
+                {
+                    windows::spawn_window(app, None);
+                }
+                _ => {}
+            }
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                let paths = windows::opened_paths(urls);
+                if app.try_state::<AppState>().is_some() {
+                    windows::open_paths(app, paths);
                 } else {
-                    ide_agent::AgentShutdownReason::Quit
-                };
-                ide_db::stop_external_tunnels_on_exit();
-                state.host.stop_processes_on_exit();
-                state.host.mcp.stop(&state.host);
-                state.host.clear_workspace_edit_history_on_exit();
-                state.host.shutdown_notebooks_on_exit_with(reason);
+                    early_opens.lock().get_or_insert_default().extend(paths);
+                }
             }
-            logging::flush_before_exit();
-            // Cleanup must finish before update/restart replaces this process.
-            if restart {
+            #[cfg(not(target_os = "macos"))]
+            let _ = &early_opens;
+            if let tauri::RunEvent::ExitRequested { code, .. } = &event {
+                tracing::info!(?code, "exit requested");
+            }
+            if let tauri::RunEvent::Exit = event {
                 #[cfg(target_os = "macos")]
-                relaunch::restart(&app.env());
-                #[cfg(not(target_os = "macos"))]
-                tauri::process::restart(&app.env());
+                windows::flush_auxiliary_geometry(app);
+                let restart = app.try_state::<WindowsState>().is_some_and(|w| w.restart_requested());
+                tracing::info!(restart, "exiting");
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.host.clear_workspace_edit_history_on_exit();
+                    state.host.shutdown_on_exit();
+                }
+                logging::flush_before_exit();
+                // Cleanup must finish before update/restart replaces this process.
+                if restart {
+                    #[cfg(target_os = "macos")]
+                    relaunch::restart(&app.env());
+                    #[cfg(not(target_os = "macos"))]
+                    tauri::process::restart(&app.env());
+                }
             }
-        }
-    });
+        });
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -520,75 +466,17 @@ pub(crate) fn dispatch_menu_action(app: &tauri::AppHandle, id: &str) {
     }
 }
 
-fn run_headless_scheduler(identifier: &str) -> i32 {
-    logging::init(identifier);
-    let _ = ide_host::shell_env::inherit_login_shell_path(identifier);
-    let Ok(config_dir) = ide_host::data_dirs::config_dir(identifier) else { return 1 };
-    let Ok(data_dir) = ide_host::data_dirs::data_dir(identifier) else { return 1 };
-    let Ok(local_data_dir) = ide_host::data_dirs::startup_local_data_dir(identifier) else { return 1 };
-    let _ = std::fs::create_dir_all(&config_dir);
-    let _ = std::fs::create_dir_all(&data_dir);
-    let _ = std::fs::create_dir_all(&local_data_dir);
-    ide_tools::extend_process_path(&local_data_dir);
-    let Ok(languages) = ide_language::LanguageRegistry::load(Some(&config_dir.join("languages"))) else {
-        return 1;
-    };
-    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
-    runtime.block_on(async move {
-        let host = Arc::new(ide_host::Host::new(ide_host::HostConfig {
-            config_dir,
-            data_dir,
-            local_data_dir,
-            languages: Arc::new(languages),
-            syntax: Arc::default(),
-            sink_for: Box::new(|_| Arc::new(ide_core::NullSink)),
-            owner: |w| w,
-            runtime: tokio::runtime::Handle::current(),
-            project_environment: false,
-        }));
-        host.mcp.apply(&host);
-        host.automations.set_headless_worker_mode(true);
-        host.automations.start(&host);
-        let mut idle_ticks = 0u32;
-        let mut check = tokio::time::interval(std::time::Duration::from_secs(5));
-        #[cfg(unix)]
-        let mut terminate =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM listener");
-        loop {
-            #[cfg(unix)]
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => break,
-                _ = terminate.recv() => break,
-                _ = check.tick() => {}
-            }
-            #[cfg(not(unix))]
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => break,
-                _ = check.tick() => {}
-            }
-            let service_enabled = ide_workspace::SettingsStore::load(&host.config_dir, None)
-                .effective()
-                .agents
-                .automations
-                .auto_start_service;
-            let running = host.automations.has_running_runs();
-            if host.automations.worker_stop_requested() || !service_enabled {
-                if !running {
-                    break;
-                }
-            } else if host.automations.has_enabled_schedules() || running {
-                idle_ticks = 0;
-            } else {
-                idle_ticks += 1;
-                if idle_ticks >= 3 {
-                    break;
-                }
-            }
-        }
-        host.automations.stop();
-        host.shutdown_notebooks_on_exit();
-        host.stop_processes_on_exit();
-        host.mcp.stop(&host);
-        0
-    })
+#[cfg(test)]
+mod entry_tests {
+    use super::retired_headless_mode;
+
+    #[test]
+    fn retired_automation_entries_exit_without_starting_the_gui() {
+        let args = |values: &[&str]| values.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(retired_headless_mode(&args(&["openidea", "--scheduler"])), Some(0));
+        assert_eq!(retired_headless_mode(&args(&["openidea", "--mcp-stdio"])), Some(1));
+        assert_eq!(retired_headless_mode(&args(&["openidea", "--swarm-mcp-stdio"])), Some(1));
+        assert_eq!(retired_headless_mode(&args(&["openidea", "/tmp/repository"])), None);
+        assert_eq!(retired_headless_mode(&args(&["openidea", "--cli", "/tmp/repository"])), None);
+    }
 }

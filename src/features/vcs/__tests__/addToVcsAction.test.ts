@@ -4,7 +4,6 @@ import type { FileStatus } from "@/bindings";
 const stage = vi.hoisted(() => vi.fn(async () => ({ status: "ok", data: null })));
 const ignore = vi.hoisted(() => vi.fn(async () => ({ status: "ok", data: [] })));
 const notify = vi.hoisted(() => vi.fn());
-const project = vi.hoisted(() => ({ paths: [] as string[] }));
 
 vi.mock("@/platform/ipc", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/platform/ipc")>();
@@ -22,7 +21,6 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
 });
 vi.mock("@/workbench/contributions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/workbench/contributions")>()),
-  projectViewSelection: () => project.paths,
   notifications: () => ({ notify }),
 }));
 vi.mock("../comparePaths", () => ({ showDirectoryWorkingDiff: async () => false }));
@@ -50,7 +48,6 @@ beforeEach(() => {
   stage.mockClear();
   ignore.mockClear();
   notify.mockClear();
-  project.paths = [];
   const files = [fs("dir/new.ts", "untracked"), fs("dir/sub/n2.ts", "untracked"), fs("dir/tracked.ts", "modified")];
   useVcs.setState({
     root: "/repo",
@@ -67,15 +64,13 @@ afterEach(() => unregister());
 const addToVcs = () => getAction("vcs.addToVcs")!;
 
 describe("Add to VCS", () => {
-  it("adds the unversioned files below the Project view's selected directory", async () => {
-    project.paths = ["/repo/dir"];
-    await addToVcs().run({ arg: undefined, ctx: { vcsAvailable: true, projectViewFocus: true } });
+  it("adds the unversioned files below an explicitly selected directory", async () => {
+    await addToVcs().run({ arg: ["/repo/dir"], ctx: { vcsAvailable: true } });
     expect(stage).toHaveBeenCalledWith(["/repo/dir/new.ts", "/repo/dir/sub/n2.ts"]);
     expect(notify).not.toHaveBeenCalled();
   });
 
-  it("leaves the Project view's selection alone while another view has focus", async () => {
-    project.paths = ["/repo/dir"];
+  it("does not stage files without a selection", async () => {
     await addToVcs().run({ arg: undefined, ctx: { vcsAvailable: true } });
     expect(stage).not.toHaveBeenCalled();
   });
@@ -113,15 +108,14 @@ describe("Add to VCS from the modal Commit dialog", () => {
   });
 
   it("stages the dialog tree's own selection while that tree has focus", async () => {
-    await addToVcs().run({ arg: undefined, ctx: { vcsAvailable: true, projectViewFocus: false } });
+    await addToVcs().run({ arg: undefined, ctx: { vcsAvailable: true } });
     expect(stage).toHaveBeenCalledWith(["/repo/dir/new.ts"]);
   });
 
-  it("does not fall back to the shared store or the Project view on an empty dialog selection", async () => {
+  it("does not fall back to the shared store on an empty dialog selection", async () => {
     setCommitDialogSelection({ paths: [], keys: [] });
     useCommit.setState({ selection: ["/repo/dir/new.ts"], selectionKeys: ["leftover"] });
-    project.paths = ["/repo/dir/new.ts"];
-    await addToVcs().run({ arg: undefined, ctx: { vcsAvailable: true, projectViewFocus: true } });
+    await addToVcs().run({ arg: undefined, ctx: { vcsAvailable: true } });
     expect(stage).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Nothing to add: the files are already under version control" }),
@@ -138,12 +132,8 @@ describe("Add to VCS from the modal Commit dialog", () => {
 });
 
 describe("Add to .gitignore", () => {
-  it("ignores the Project view's selection while it has focus, and not otherwise", async () => {
-    project.paths = ["/repo/dir/new.ts"];
-    await getAction("vcs.ignoreShared")!.run({ arg: undefined, ctx: { vcsAvailable: true, projectViewFocus: true } });
+  it("uses explicit selected paths", async () => {
+    await getAction("vcs.ignoreShared")!.run({ arg: ["/repo/dir/new.ts"], ctx: { vcsAvailable: true } });
     expect(ignore).toHaveBeenCalledWith(["/repo/dir/new.ts"], "gitignore");
-    ignore.mockClear();
-    await getAction("vcs.ignoreShared")!.run({ arg: undefined, ctx: { vcsAvailable: true } });
-    expect(ignore).not.toHaveBeenCalledWith(["/repo/dir/new.ts"], "gitignore");
   });
 });

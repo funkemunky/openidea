@@ -3,7 +3,6 @@
  * speaks with and what its settings list. Voices come from the device and OS (local ones need
  * no network), and some engines only report them after `voiceschanged`.
  */
-import { useSyncExternalStore } from "react";
 import type { ReadAloudSpeed } from "@/bindings";
 
 export function speechSynthesisOrNull(): SpeechSynthesis | null {
@@ -20,22 +19,6 @@ function snapshot(): SpeechSynthesisVoice[] {
   if (!voices.length) return NO_VOICES;
   cached = voices;
   return cached;
-}
-
-function subscribe(changed: () => void): () => void {
-  const speech = speechSynthesisOrNull();
-  if (!speech) return () => {};
-  const update = () => {
-    cached = null;
-    changed();
-  };
-  speech.addEventListener("voiceschanged", update);
-  return () => speech.removeEventListener("voiceschanged", update);
-}
-
-/** The voices installed on this device, updated when the system reports more. */
-export function useSpeechVoices(): SpeechSynthesisVoice[] {
-  return useSyncExternalStore(subscribe, snapshot, () => NO_VOICES);
 }
 
 export function speechVoices(): SpeechSynthesisVoice[] {

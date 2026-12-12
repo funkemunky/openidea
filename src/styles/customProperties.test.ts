@@ -27,7 +27,7 @@ it("every custom property read without a fallback is declared somewhere", () => 
     const text = readFileSync(path, "utf8");
     for (const m of text.matchAll(/(?<![\w-])(--[\w-]+)\s*:/g)) declared.add(m[1]!);
     for (const m of text.matchAll(/["'`](--[\w-]+)/g)) declared.add(m[1]!); // setProperty("--x", …), { "--x": … }
-    if (/\.test\.tsx?$/.test(path)) continue;
+    if (/\.test\.tsx?$/.test(path) || path.endsWith("/bindings.ts")) continue;
     for (const m of text.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)) {
       const line = text.slice(0, m.index).split("\n").length;
       reads.push({ name: m[1]!, where: `${path.slice(SRC.length + 1)}:${line}` });

@@ -23,7 +23,7 @@ import {
   selectLineStart,
 } from "@codemirror/commands";
 import { syntaxTree, toggleFold } from "@codemirror/language";
-import { acceptCompletion, completionStatus, moveCompletionSelection } from "@codemirror/autocomplete";
+import { completionStatus, moveCompletionSelection } from "@codemirror/autocomplete";
 import { executeAction, registerActions, type Action, type ActionContext } from "@/platform/actions";
 import { getContext, type ContextKeys } from "@/platform/context";
 import { focusedCellEditor, focusedDiffPane } from "@/editor/api";
@@ -34,15 +34,12 @@ import {
   addCaretsToLineEnds,
   commentBlock,
   commentLine,
-  completeStatement,
   cycleCase,
   deleteLine,
   duplicateEntireLines,
   duplicateLineOrSelection,
   inDifferentHumpsMode,
   joinLines,
-  moveStatementDown,
-  moveStatementUp,
   nextOccurrence,
   selectAllOccurrences,
   selectLineAtCaret,
@@ -71,14 +68,7 @@ import {
 } from "./model/selectionStack";
 import type { EditorSlot } from "./model/slot";
 import type { SplitEdge, Tab } from "./model/tabs";
-import {
-  findAgain,
-  findPanelTarget,
-  findWordAtCaretInPane,
-  openFindBar,
-  openFindBarResults,
-  useFindPreferences,
-} from "./view/FindBar";
+import { findAgain, findPanelTarget, findWordAtCaretInPane, openFindBar, useFindPreferences } from "./view/FindBar";
 import {
   collapseAll,
   collapseRecursively,
@@ -97,9 +87,8 @@ import { convertIndentsToSpaces, convertIndentsToTabs, reverseLines, sortLines, 
 import { hardWrapAt } from "./cm/setup";
 import { customRegions } from "./cm/regions";
 import { toggleRenderedViewAtCaret } from "./cm/renderedDocs";
-import { enclosingHeaders } from "./cm/stickyScroll";
 import { moveElementLeft, moveElementRight } from "./cm/moveElement";
-import { caretAnchor, openPopup, updatePopup, useLspPopup } from "@/editor/lsp/popupStore";
+import { caretAnchor, openPopup } from "@/editor/lsp/popupStore";
 import { copyPathPopup } from "./copyPathChooser";
 import {
   cursorCodeBlockEnd,
@@ -141,19 +130,11 @@ import {
   selectLineDown,
   selectLineUp,
 } from "./cm/verticalMotion";
-import { pasteAsPlainText, pasteFromHistory, unwrapAtCaret } from "./extras";
+import { pasteAsPlainText, pasteFromHistory } from "./extras";
 import { cyclicExpandWord } from "./wordCompletion";
-import {
-  copyReferenceToClipboard,
-  declaredName,
-  propertiesKey,
-  qualifiedReference,
-  referenceOffset,
-} from "./copyReference";
 import { selectedLineContext, selectedLines } from "./selectedLines";
-import { declarationChain } from "./view/outline";
 import { recordClipboard } from "./clipboardHistory";
-import { docCommentFolds, useDocMeta, useOutline } from "./model/document";
+import { docCommentFolds, useDocMeta } from "./model/document";
 import {
   copyAs,
   resetAllEditorsFontZoom,
@@ -178,20 +159,8 @@ import { appearanceSwitches, localAppearanceSwitches, toggleAppearance, type App
 import { HIGHLIGHTING_LEVEL_ITEMS } from "./cm/localAppearance";
 import { showContextMenu } from "@/ui";
 import { openNavBarPopup } from "./view/NavBarPopup";
-import {
-  cachedStructureQueries,
-  completeStatementStructural,
-  hasLezerTree,
-  moveStatementStructural,
-  type StructureQueries,
-} from "./cm/structural";
-import type { DocModel } from "./model/document";
-import { structure } from "@/editor/structure";
 import { tx } from "@/platform/i18n";
-import { lspRequest } from "@/editor/lsp/lsp";
-import { readFileLines, withDocument } from "@/editor/lsp/files";
 import { pathToCopy } from "@/platform/copyPath";
-import { shortcutLabel } from "@/platform/keymap";
 
 /**
  * Text-editing actions: the editor has focus, or a popup (Find Action) runs them on it. Not a
@@ -530,96 +499,6 @@ function shrink(slot: EditorSlot) {
   });
 }
 
-// --- structural editing without a Lezer tree ------------------------------------------
-
-const structureQueries = new WeakMap<DocModel, StructureQueries>();
-
-function queriesFor(model: DocModel): StructureQueries {
-  let q = structureQueries.get(model);
-  if (!q) {
-    q = cachedStructureQueries({
-      stamp: () => model.changeCounter,
-      synced: () => model.sync.whenIdle(),
-      fetchRanges: (pos) => structure.structuralRanges(model.doc, pos),
-      fetchErrors: () => structure.syntaxErrors(model.doc),
-    });
-    structureQueries.set(model, q);
-  }
-  return q;
-}
-
-async function hasStructure(language: string): Promise<boolean> {
-  try {
-    return (await structure.support(language)).tree;
-  } catch {
-    return false;
-  }
-}
-
-/** Structural edits wait for the backend: run them in order so a quick ⇧⌘↑⇧⌘↑ moves twice. */
-const editQueue = new WeakMap<EditorSlot, Promise<void>>();
-
-function queueEdit(slot: EditorSlot, step: () => Promise<unknown>) {
-  const next = (editQueue.get(slot) ?? Promise.resolve()).then(step).then(
-    () => {},
-    (e: unknown) => console.warn("structural edit failed", e),
-  );
-  editQueue.set(slot, next);
-  return next;
-}
-
-/** Move Statement: the Lezer tree where there is one, else the tree-sitter structure, else the line. */
-function moveStatement(view: EditorView, slot: EditorSlot, up: boolean) {
-  const sel = view.state.selection;
-  if (hasLezerTree(view.state) || sel.ranges.length > 1 || !sel.main.empty) {
-    return up ? moveStatementUp(view) : moveStatementDown(view);
-  }
-  void queueEdit(slot, async () => {
-    const v = slot.view;
-    if (!v) return;
-    const language = slot.model.getMeta().language;
-    if ((await hasStructure(language)) && (await moveStatementStructural(v, up, queriesFor(slot.model))) !== "fallback")
-      return;
-    if (slot.view === v) (up ? moveLineUp : moveLineDown)(v);
-  });
-}
-
-/**
- * Complete Current Statement: tree-sitter knows what is missing where (and
- * which multi-line statement the caret is in) for stream-mode languages, and
- * places Java's `;` better than the line heuristics; the heuristics finish the line.
- * With the completion lookup open, its selected item is inserted first (IDEA).
- */
-function completeCurrentStatement(view: EditorView, slot: EditorSlot) {
-  if (completionStatus(view.state) === "active") acceptCompletion(view);
-  const language = slot.model.getMeta().language;
-  const sel = view.state.selection;
-  if ((hasLezerTree(view.state) && language !== "java") || sel.ranges.length > 1)
-    return completeStatement(language)(view);
-  void queueEdit(slot, async () => {
-    const v = slot.view;
-    if (!v || v.state.readOnly) return;
-    if (
-      (await hasStructure(language)) &&
-      (await completeStatementStructural(v, language, queriesFor(slot.model))) !== "fallback"
-    )
-      return;
-    if (slot.view === v) completeStatement(language)(v);
-  });
-}
-
-/**
- * View › Context Info (⌃⇧Q / Alt+Q): the declaration lines around the caret
- * (class, method, block headers), most useful when they are scrolled away.
- */
-function showContextInfo(view: EditorView) {
-  const state = view.state;
-  const line = state.doc.lineAt(state.selection.main.head).number;
-  const headers = enclosingHeaders(state, line);
-  const text = headers.map((n) => state.doc.line(n).text.trimEnd()).join("\n");
-  void executeAction("editor.showHint", { text: text || "No context information here" });
-}
-
 /** Navigate › Custom Folding (⌥⌘.): the file's custom regions; picking one moves the caret to it. */
 function showCustomRegions(view: EditorView) {
   const regions = customRegions(view.state);
@@ -696,94 +575,6 @@ function expandWord(view: EditorView, slot: EditorSlot, direction: "backward" | 
   if (message) void executeAction("editor.showHint", { text: message });
 }
 
-async function resolveReference(view: EditorView, slot: EditorSlot): Promise<string> {
-  const state = view.state;
-  const selection = state.selection.main;
-  const line = state.doc.lineAt(selection.from);
-  const meta = slot.model.getMeta();
-  // A `.properties` entry: its key, wherever on the line the caret is (IDEA's Properties plugin).
-  const key = meta.language === "properties" ? propertiesKey(line.text) : null;
-  if (key) return key;
-  const root = useProject.getState().project?.root ?? null;
-  const fallback = qualifiedReference({
-    language: meta.language,
-    path: slot.model.path,
-    root,
-    text: "",
-    chain: [],
-    line: line.number - 1,
-  });
-  let reference = fallback;
-  const offset = referenceOffset(state.doc.toString(), selection.from, selection.to);
-  if (offset !== null) {
-    const position = state.doc.lineAt(offset);
-    const localChain = declarationChain(
-      useOutline.getState()[slot.model.path] ?? [],
-      position.number - 1,
-      offset - position.from,
-    ).filter((item) => item.kind !== "package");
-    if (localChain.length) {
-      reference = qualifiedReference({
-        language: meta.language,
-        path: slot.model.path,
-        root,
-        text: state.doc.toString(),
-        chain: localChain.map(declaredName),
-        line: position.number - 1,
-      });
-    } else {
-      try {
-        const targets = await lspRequest(() =>
-          commands.lspGoto(meta.doc, { line: position.number - 1, col: offset - position.from }, "definition", true),
-        );
-        if (targets.length === 1) {
-          const target = targets[0]!;
-          const [outline, lines] = await Promise.all([
-            withDocument(target.path, (doc) => call(commands.docOutline(doc))),
-            readFileLines(target.path),
-          ]);
-          const pos = target.range.start;
-          const chain = declarationChain(outline, pos.line, pos.col).filter((item) => item.kind !== "package");
-          const symbol = chain.at(-1);
-          if (symbol && ["function", "method", "constructor"].includes(symbol.kind) && lines) {
-            reference = qualifiedReference({
-              language: meta.language,
-              path: target.path,
-              root,
-              text: lines.join("\n"),
-              chain: chain.map(declaredName),
-              line: pos.line,
-            });
-          }
-        }
-      } catch {
-        // No unambiguous definition is available; copy the current location.
-      }
-    }
-  }
-  return reference;
-}
-
-function copyReference(reference: Promise<string>) {
-  const failed = (error: unknown) => {
-    notifications().notify({
-      level: "error",
-      title: tx("Cannot copy reference"),
-      body: error instanceof Error ? error.message : String(error),
-    });
-  };
-  const copied = async () => {
-    const text = await reference;
-    recordClipboard(text);
-    void executeAction("editor.showHint", { text: tx`Copied reference: ${text}` });
-  };
-  try {
-    void copyReferenceToClipboard(reference).then(copied).catch(failed);
-  } catch (error) {
-    failed(error);
-  }
-}
-
 /** `path:12`, or `path:12-18` for a selection over several lines. */
 function pathWithLines(state: EditorState, path: string, kind: "relative" | "absolute" = "relative"): string {
   const { first, last } = selectedLines(state);
@@ -793,12 +584,12 @@ function pathWithLines(state: EditorState, path: string, kind: "relative" | "abs
 function copyPathReferencePopup(view: EditorView, slot: EditorSlot | null) {
   const path = slot?.model.path ?? editorController().activeInput()?.path;
   if (!path) return;
-  const row = (id: string, label: string, preview: string | null, arg: string | null = path) => ({
+  const row = (id: string, label: string, preview: string | null) => ({
     id,
     label,
     preview,
     run: () => {
-      void executeAction(id, arg);
+      if (preview !== null) copyEditorPath(preview);
     },
   });
   // A cell's lines and symbols do not describe locations in the notebook file.
@@ -808,56 +599,15 @@ function copyPathReferencePopup(view: EditorView, slot: EditorSlot | null) {
     caretAnchor(view, view.state.selection.main.head),
     [
       row("project.copyAbsolutePath", "Absolute Path", pathToCopy("absolute", path)),
-      row("editor.copyAbsolutePathWithLineNumber", "Absolute Path with line number", absoluteLine, absoluteLine),
+      row("editor.copyAbsolutePathWithLineNumber", "Absolute Path with line number", absoluteLine),
       row("project.copyFileName", "File Name", pathToCopy("name", path)),
       row("project.copyRelativePath", "Path From Content Root", pathToCopy("relative", path)),
       row("project.copySourceRootPath", "Path From Source Root", pathToCopy("source", path)),
-      row("editor.copyPathWithLineNumber", "Path with line number", relativeLine, relativeLine),
+      row("editor.copyPathWithLineNumber", "Path with line number", relativeLine),
     ],
     { paths: [path], ...(slot ? selectedLineContext(view.state) : {}) },
-    slot
-      ? [
-          {
-            id: "editor.copyReference",
-            label: tx("Reference"),
-            preview: tx("Resolving reference…"),
-            disabled: tx("Resolving reference…"),
-            shortcut: shortcutLabel("editor.copyReference"),
-            run: () => {},
-          },
-        ]
-      : [],
   );
   openPopup(popup);
-  if (!slot) return;
-  void resolveReference(view, slot)
-    .then((reference) => {
-      if (useLspPopup.getState().popup !== popup) return;
-      updatePopup("list", {
-        items: popup.items.map((item) =>
-          item.id === "editor.copyReference"
-            ? {
-                ...item,
-                preview: reference,
-                disabled: null,
-                run: () => {
-                  void executeAction(item.id, reference);
-                },
-              }
-            : item,
-        ),
-      });
-    })
-    .catch(() => {
-      if (useLspPopup.getState().popup === popup)
-        updatePopup("list", {
-          items: popup.items.map((item) =>
-            item.id === "editor.copyReference"
-              ? { ...item, preview: undefined, disabled: tx("Cannot copy reference") }
-              : item,
-          ),
-        });
-    });
 }
 
 function copyEditorPath(text: string) {
@@ -969,7 +719,89 @@ const schemeSwitch = (id: string, title: string, key: SchemeSwitch, keywords: st
 
 // ---------------------------------------------------------------------------------
 
-export function registerEditorActions(): () => void {
+const GIT_TEXT_ACTIONS = new Set([
+  "code.addCaretNextOccurrence",
+  "code.addCaretsToLineEnds",
+  "code.copyAsPlainText",
+  "code.copyAsRichText",
+  "code.cutLineBackward",
+  "code.cutLineEnd",
+  "code.deleteLine",
+  "code.deleteToLineEnd",
+  "code.deleteToLineStart",
+  "code.deleteToWordEndInDifferentHumpsMode",
+  "code.deleteToWordStartInDifferentHumpsMode",
+  "code.duplicateEntireLines",
+  "code.duplicateLine",
+  "code.extendSelection",
+  "code.hungryBackspace",
+  "code.joinLines",
+  "code.killToWordEnd",
+  "code.killToWordStart",
+  "code.moveLineDown",
+  "code.moveLineUp",
+  "code.pasteAsPlainText",
+  "code.pasteFromHistory",
+  "code.selectAllOccurrences",
+  "code.splitLine",
+  "code.startNewLine",
+  "code.startNewLineBefore",
+  "code.transpose",
+  "code.unselectOccurrence",
+]);
+
+const IDE_EDITOR_ACTIONS = new Set([
+  "editor.codeBlockEnd",
+  "editor.codeBlockEndWithSelection",
+  "editor.codeBlockStart",
+  "editor.codeBlockStartWithSelection",
+  "editor.disableStickyLinesForLanguage",
+  "editor.highlightingLevel",
+  "editor.matchBrace",
+  "editor.toggleBreadcrumbs",
+  "editor.toggleCodeVision",
+  "editor.toggleIndentGuides",
+  "editor.toggleLineNumbers",
+  "editor.toggleLocalGutterIcons",
+  "editor.toggleLocalIndentGuides",
+  "editor.toggleLocalLineNumbers",
+  "editor.toggleLocalWhitespaces",
+  "editor.toggleRainbowBrackets",
+  "editor.toggleRenderedDocs",
+  "editor.toggleRenderedDocsForAll",
+  "editor.toggleRenderedView",
+  "editor.toggleSemanticHighlighting",
+  "editor.toggleStickyLines",
+  "editor.toggleWhitespaces",
+]);
+
+export function gitEditorAction(id: string): boolean {
+  if (
+    [
+      "project.copyAbsolutePath",
+      "project.copyFileName",
+      "project.copyRelativePath",
+      "project.copySourceRootPath",
+    ].includes(id)
+  )
+    return true;
+  if (id.startsWith("editor.")) return !IDE_EDITOR_ACTIONS.has(id);
+  if (id.startsWith("code.")) return GIT_TEXT_ACTIONS.has(id);
+  return (
+    id === "file.save" ||
+    id === "navigate.gotoLine" ||
+    [
+      "find.inFile",
+      "find.replaceInFile",
+      "find.next",
+      "find.previous",
+      "find.wordAtCaret",
+      "find.previousWordAtCaret",
+    ].includes(id)
+  );
+}
+
+export function registerEditorActions(options: { gitOnly?: boolean } = {}): () => void {
   const ctrl = editorController();
   const cycleTabs = (delta: 1 | -1) => {
     const tw = useToolWindowLayout.getState().focused;
@@ -1082,7 +914,25 @@ export function registerEditorActions(): () => void {
       } else withTextView(run, false)();
     },
   });
-  return registerActions([
+  const actions: Action[] = [
+    ...(
+      [
+        ["project.copyAbsolutePath", "Absolute Path", "absolute"],
+        ["project.copyFileName", "File Name", "name"],
+        ["project.copyRelativePath", "Path From Content Root", "relative"],
+        ["project.copySourceRootPath", "Path From Source Root", "source"],
+      ] as const
+    ).map(([id, title, kind]): Action => ({
+      id,
+      title,
+      category: "Edit",
+      keyWhen: "projectViewFocus",
+      run: ({ arg }) => {
+        const path = typeof arg === "string" ? arg : editorController().activeInput()?.path;
+        const text = path && pathToCopy(kind, path);
+        if (text) copyEditorPath(text);
+      },
+    })),
     schemeSwitch("editor.toggleSemanticHighlighting", "Semantic Highlighting", "semanticHighlighting", [
       "rainbow variables",
       "rainbow identifiers",
@@ -1216,8 +1066,6 @@ export function registerEditorActions(): () => void {
     edit("code.moveElementRight", "Move Element Right", (v) => moveElementRight(v), {
       keywords: ["swap argument", "move parameter"],
     }),
-    text("code.moveStatementUp", "Move Statement Up", (v, slot) => slot && moveStatement(v, slot, true)),
-    text("code.moveStatementDown", "Move Statement Down", (v, slot) => slot && moveStatement(v, slot, false)),
     text(
       "code.extendSelection",
       "Extend Selection",
@@ -1252,17 +1100,6 @@ export function registerEditorActions(): () => void {
         keywords: ["hippie", "complete word", "dabbrev"],
       },
     ),
-    {
-      id: "editor.copyReference",
-      title: "Copy Reference",
-      when: TEXT_WHEN,
-      run: ({ arg }) => {
-        if (typeof arg === "string") copyReference(Promise.resolve(arg));
-        else withView((v, slot) => slot && copyReference(resolveReference(v, slot)))();
-      },
-      category: "Edit",
-      keywords: ["fully qualified name", "fqn", "copy path"],
-    },
     edit("code.pasteAsPlainText", "Paste as Plain Text", (v) => pasteAsPlainText(v), {
       category: "Edit",
       icon: "paste",
@@ -1358,11 +1195,6 @@ export function registerEditorActions(): () => void {
     }),
     occurrence("code.addCaretNextOccurrence", "Add Selection for Next Occurrence", addNextOccurrence),
     occurrence("code.selectAllOccurrences", "Select All Occurrences", selectAllOccurrences),
-    text(
-      "code.completeStatement",
-      "Complete Current Statement",
-      (v, slot) => slot && completeCurrentStatement(v, slot),
-    ),
     edit("code.startNewLine", "Start New Line", (v) => startNewLine(v)),
     edit("code.startNewLineBefore", "Start New Line Before Current", (v) => startNewLineBefore(v)),
     edit("code.splitLine", "Split Line", (v) => splitLine(v)),
@@ -1568,10 +1400,6 @@ export function registerEditorActions(): () => void {
       (v) => inDifferentHumpsMode("selectLeft", editorPrefs().smartKeys.camelHumps)(v),
       { category: "Editor Actions" },
     ),
-    text("editor.contextInfo", "Context Info", (v) => showContextInfo(v), {
-      category: "View",
-      keywords: ["enclosing method", "enclosing class", "where am I"],
-    }),
     text("navigate.customRegion", "Custom Folding…", (v) => showCustomRegions(v), {
       category: "Navigate",
       keywords: ["region", "editor-fold", "go to region"],
@@ -1586,7 +1414,10 @@ export function registerEditorActions(): () => void {
         keywords: ["unfold", "fold level"],
       }),
     ]),
-    text("code.collapseBlock", "Fold Code Block", (v) => collapseBlock(v), { category: "Folding", keywords: ["fold"] }),
+    text("code.collapseBlock", "Fold Code Block", (v) => collapseBlock(v), {
+      category: "Folding",
+      keywords: ["fold"],
+    }),
     edit("code.autoIndentLines", "Auto-Indent Lines", (v) => !v.state.readOnly && indentSelection(v), {
       keywords: ["reindent", "fix indentation"],
     }),
@@ -1674,16 +1505,6 @@ export function registerEditorActions(): () => void {
       category: "Edit",
       keywords: ["spaces", "indentation"],
     }),
-    text(
-      "code.unwrap",
-      "Unwrap/Remove…",
-      (_v, slot) => {
-        if (slot) void unwrapAtCaret(slot);
-      },
-      {
-        keywords: ["unwrap", "remove if"],
-      },
-    ),
     text("code.foldSelection", "Fold Selection / Remove Region", (v) => foldSelection(v), { category: "Folding" }),
     {
       id: "editor.toggleColumnSelection",
@@ -1806,14 +1627,6 @@ export function registerEditorActions(): () => void {
         if (slot && !focusedCellEditor()) void setLineSeparators(slot.model, lineEnding);
       },
     })),
-    {
-      id: "find.openInWindow",
-      title: "Open Results in Find Window",
-      category: "Find",
-      when: "findBarHasResults",
-      keyWhen: "findBarFocus",
-      run: ({ arg }) => openFindBarResults(arg),
-    },
     {
       id: "find.scrollToResults",
       title: "Scroll to Results During Typing",
@@ -2323,7 +2136,7 @@ export function registerEditorActions(): () => void {
     },
     {
       id: "editor.copyPathReference",
-      title: "Copy Path/Reference…",
+      title: "Copy Path",
       category: "Edit",
       icon: "copy",
       when: "textEditorActive",
@@ -2357,5 +2170,12 @@ export function registerEditorActions(): () => void {
       keywords: ["save"],
       run: () => ctrl.saveAll(),
     },
-  ]);
+  ];
+  return registerActions(
+    actions
+      .filter((action) => !options.gitOnly || gitEditorAction(action.id))
+      .map((action) =>
+        options.gitOnly && action.id === "code.extendSelection" ? { ...action, hidden: true } : action,
+      ),
+  );
 }

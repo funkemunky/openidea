@@ -1,8 +1,8 @@
+import type { OutlineItem } from "@/editor/core/outlineTypes";
 import { describe, expect, it, vi } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { cyclicExpandWord, expandCandidates, prefixStart } from "./wordCompletion";
-import type { OutlineItem } from "@/platform/ipc";
 import {
   copyReferenceToClipboard,
   declaredName,

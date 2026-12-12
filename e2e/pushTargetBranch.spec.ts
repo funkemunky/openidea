@@ -4,7 +4,7 @@
  * full. Git is stubbed at the IPC layer.
  */
 import type { Page } from "@playwright/test";
-import { expect, ipcCalls, openFromTree, stubDesktop, test } from "./fixtures";
+import { expect, ipcCalls, openChangedFile, stubDesktop, test } from "./fixtures";
 
 const ROOT = "/dev/acme-api";
 const HUGE = `feature/wrap-${"x".repeat(140)}`;
@@ -12,7 +12,7 @@ const HUGE = `feature/wrap-${"x".repeat(140)}`;
 const OUTGOING = "Apply order-level discounts before calculating checkout taxes";
 
 async function openPushDialog(page: Page, { outgoing = false, multi = false, keyboard = false } = {}) {
-  await stubDesktop(page);
+  if (!(await page.evaluate(() => !!window.__ipc))) await stubDesktop(page);
   await page.evaluate(
     async ({ root, outgoing, multi, keyboard, subject }) => {
       const h = window.__ipc.handlers;
@@ -35,6 +35,7 @@ async function openPushDialog(page: Page, { outgoing = false, multi = false, key
                 id: "2222222",
                 shortId: "2222222",
                 parents: ["1111111"],
+                refs: [],
                 summary: subject,
                 message: subject + "\n\nKeep the new totals consistent with receipts.",
                 author: "Sam Rivera",
@@ -77,7 +78,12 @@ async function openPushDialog(page: Page, { outgoing = false, multi = false, key
     },
     { root: ROOT, outgoing, multi, keyboard, subject: OUTGOING },
   );
-  if (keyboard) await page.keyboard.press("Meta+Shift+k");
+  if (keyboard) {
+    const content = page.locator(".cm-editor.cm-merge-b:visible .cm-content");
+    await content.focus();
+    await expect(content).toBeFocused();
+    await page.keyboard.press("Meta+Shift+k");
+  }
   const dialog = page.getByRole("dialog", { name: /Push/ });
   const input = multi
     ? dialog.getByRole("combobox", { name: "Target branch of acme-api" })
@@ -91,7 +97,7 @@ for (const multi of [false, true]) {
     const repositories = multi ? "multiple repositories" : "one repository";
     const focus = focusCommits ? "with the commit list focused" : "without clicking the dialog";
     test(`Cmd+Enter confirms Push for ${repositories} ${focus}`, async ({ workbench: page }) => {
-      const editor = await openFromTree(page, "build.gradle.kts");
+      const editor = await openChangedFile(page, "build.gradle.kts");
       await editor.locator(".cm-content").focus();
       const { dialog } = await openPushDialog(page, { outgoing: true, multi, keyboard: true });
       await expect(dialog.getByRole("button", { name: "Push", exact: true })).toBeEnabled();
@@ -105,10 +111,18 @@ for (const multi of [false, true]) {
       await page.keyboard.press("Meta+Enter");
       await expect(dialog).toHaveCount(0);
       await expect.poll(() => ipcCalls(page, "vcs_remote")).toHaveLength(multi ? 2 : 1);
-      await expect(editor.locator(".cm-content")).toBeFocused();
+      await expect(page.locator(".cm-editor.cm-merge-b:visible .cm-content")).toBeFocused();
     });
   }
 }
+
+test("Escape closes Push and restores focus to the diff", async ({ workbench: page }) => {
+  await openChangedFile(page, "build.gradle.kts");
+  const { dialog } = await openPushDialog(page, { keyboard: true });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".cm-editor.cm-merge-b:visible .cm-content")).toBeFocused();
+});
 
 test("Cmd+Enter cannot confirm Push with an invalid target branch", async ({ workbench: page }) => {
   const { dialog, input } = await openPushDialog(page);

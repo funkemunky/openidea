@@ -18,9 +18,6 @@ interface MathToken extends Tokens.Generic {
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-export const declaresMathMacros = (source: string) =>
-  /\\(?:(?:re)?new(?:command|environment)|def|let|DeclareMathOperator)\b/.test(source);
-
 export function mathPlaceholder(tex: string, display: boolean, block = display): string {
   const tag = block ? "div" : "span";
   const mode = display ? "display" : "inline";

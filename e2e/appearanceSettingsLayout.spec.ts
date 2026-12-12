@@ -12,7 +12,6 @@ test("Appearance keeps themes and UI font controls grouped across Settings width
   const theme = dialog.getByRole("button", { name: "Theme", exact: true });
   const sync = dialog.getByRole("checkbox", { name: "Sync with OS", exact: true });
   const preferences = dialog.getByRole("button", { name: "Preferred themes", exact: true });
-  const more = dialog.getByRole("button", { name: "Get more themes", exact: true });
   const font = dialog.getByRole("combobox", { name: "UI font", exact: true });
   const fallback = dialog.getByRole("combobox", { name: "UI fallback font", exact: true });
   const size = dialog.getByRole("textbox", { name: "UI font size", exact: true });
@@ -22,13 +21,12 @@ test("Appearance keeps themes and UI font controls grouped across Settings width
   await expect(size).toBeDisabled();
   await expect(fallback).toBeDisabled();
 
-  const [themeBox, gearBox, linkBox, fontBox, sizeBox, fallbackBox] = await Promise.all(
-    [theme, preferences, more, font, size, fallback].map((control) => control.boundingBox()),
+  const [themeBox, gearBox, fontBox, sizeBox, fallbackBox] = await Promise.all(
+    [theme, preferences, font, size, fallback].map((control) => control.boundingBox()),
   );
-  if (!themeBox || !gearBox || !linkBox || !fontBox || !sizeBox || !fallbackBox) {
+  if (!themeBox || !gearBox || !fontBox || !sizeBox || !fallbackBox) {
     throw new Error("Missing Appearance control bounds");
   }
-  expect(linkBox.y).toBeGreaterThan(themeBox.y + themeBox.height);
   expect(gearBox.x).toBeGreaterThan(themeBox.x + themeBox.width);
   expect(gearBox.y + gearBox.height / 2).toBeCloseTo(themeBox.y + themeBox.height / 2, 0);
   expect(sizeBox.y).toBeCloseTo(fontBox.y, 0);

@@ -14,8 +14,8 @@ export const test = base.extend<{ workbench: Page }>({
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.stack ?? e.message));
     await page.goto("/");
-    await expect(page.getByRole("tree", { name: "Project" })).toBeVisible();
-    await expect(page.getByRole("treeitem", { name: /acme-api/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: PROJECT, exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Commit", exact: true }).first()).toBeVisible();
     // The start-up splash swallows raw mouse presses until it has faded out.
     await expect(page.locator("#splash")).toHaveCount(0);
     await provide(page);
@@ -27,7 +27,7 @@ export { expect };
 
 /** What `stubDesktop` installs on `window.__ipc`; handlers are defined inside `page.evaluate`. */
 export interface IpcStub {
-  /** Command name as the backend registers it (`lsp_goto`) → its answer; throw `{ kind, message }` for an `IdeError`. */
+  /** Command name as the backend registers it (`vcs_status`) → its answer; throw `{ kind, message }` for an `IdeError`. */
   handlers: Record<string, (args: Record<string, unknown>) => unknown>;
   calls: { cmd: string; args: Record<string, unknown> }[];
   /** Sends one message down a `Channel` passed to a command. */
@@ -48,8 +48,7 @@ declare global {
 /**
  * Switches the page into desktop mode over a stubbed native layer: commands with a handler answer,
  * every other command fails as unavailable, the way a backend without that feature does. Documents
- * keep their in-memory backend; the project tree keeps its sample only while it isn't reloaded, so
- * open files from it before stubbing.
+ * keep their in-memory backend. Git test data is supplied by the test's command handlers.
  */
 export async function stubDesktop(page: Page) {
   await page.evaluate(async () => {
@@ -65,11 +64,6 @@ export async function stubDesktop(page: Page) {
       // This window is the only one.
       handlers: {
         "plugin:window|get_all_windows": () => [],
-        // The browser workbench opens its sample project as trusted.
-        project_trust_status: ({ path }) => {
-          const trusted = path === "/dev/acme-api";
-          return { root: path, trusted, decided: trusted };
-        },
       },
       calls: [],
       send(channel, message) {
@@ -170,30 +164,49 @@ export async function ipcCalls(page: Page, cmd: string): Promise<Record<string, 
   return page.evaluate((cmd) => window.__ipc.calls.filter((c) => c.cmd === cmd).map((c) => c.args), cmd);
 }
 
-/** Tool windows currently laid out (visible) in the workbench. */
-export async function visibleToolWindows(page: Page): Promise<string[]> {
-  return page
-    .locator("section[aria-label]")
-    .evaluateAll((els) =>
-      els
-        .filter((e) => (e as HTMLElement).offsetParent !== null && e.getBoundingClientRect().width > 0)
-        .map((e) => e.getAttribute("aria-label") ?? ""),
-    );
-}
-
-export async function doubleShift(page: Page) {
-  await page.keyboard.press("Shift");
-  await page.keyboard.press("Shift");
-}
-
-/** Opens a top-level sample file from the Project tree and waits for the editor. */
-export async function openFromTree(page: Page, name: string) {
-  await page.getByRole("treeitem", { name, exact: true }).dblclick();
-  await expect(page.getByRole("tablist", { name: "Editor tabs" }).getByRole("tab", { name })).toHaveAttribute(
-    "aria-selected",
-    "true",
+/** Opens a modified fixture file through the Commit changes tree and returns its working diff pane. */
+export async function openChangedFile(page: Page, name: string) {
+  const path = `/dev/acme-api/${name}`;
+  const text = await page.evaluate(async (path) => {
+    const backendModule = "/src/editor/core/backend.ts";
+    const { docBackend } = await import(/* @vite-ignore */ backendModule);
+    return (await docBackend().open(path)).text;
+  }, path);
+  if (!(await page.evaluate(() => !!window.__ipc))) await stubDesktop(page);
+  await page.evaluate(
+    async ({ path, name, text }) => {
+      const root = "/dev/acme-api";
+      const handlers = window.__ipc.handlers;
+      const oldFileAt = handlers.vcs_file_at;
+      const oldRead = handlers.fs_read_text;
+      handlers.vcs_file_at = (args) =>
+        args.path === path ? text + "\n// previous revision\n" : (oldFileAt?.(args) ?? "");
+      handlers.fs_read_text = (args) => (args.path === path ? text : (oldRead?.(args) ?? ""));
+      const storeModule = "/src/features/vcs/store.ts";
+      const { useVcs, refreshNow } = await import(/* @vite-ignore */ storeModule);
+      const status = [
+        ...useVcs.getState().status.filter((file: { path: string }) => file.path !== path),
+        { path, relPath: name, staged: null, unstaged: "modified", renamedFrom: null },
+      ];
+      handlers.vcs_status = () => status;
+      handlers.vcs_status_paths = () => status;
+      handlers.vcs_roots = () => [{ root, operation: null, head: "main", headCommit: "1111111" }];
+      handlers.vcs_branch_info ??= () => ({
+        head: "main",
+        headCommit: "1111111",
+        upstream: null,
+        ahead: 0,
+        behind: 0,
+        operation: null,
+      });
+      useVcs.setState({ available: true, root, repo: root, roots: [root], status });
+      await refreshNow();
+    },
+    { path, name, text },
   );
-  const editor = page.locator(".cm-editor").first();
+  const changes = page.getByRole("tree", { name: "Changes", exact: true });
+  await changes.getByText(name, { exact: true }).dblclick();
+  const editor = page.locator(".cm-editor.cm-merge-b").last();
   await expect(editor.locator(".cm-content")).not.toBeEmpty();
   return editor;
 }

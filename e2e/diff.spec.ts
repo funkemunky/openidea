@@ -115,7 +115,7 @@ const all = (n: number, k: Kind) => Array<Kind>(n).fill(k);
 
 async function shot(page: Page, name: string) {
   const path = test.info().outputPath(`${name}.png`);
-  await page.getByRole("region").last().screenshot({ path, animations: "disabled" });
+  await toolbar(page).locator("..").screenshot({ path, animations: "disabled" });
   await test.info().attach(name, { path, contentType: "image/png" });
 }
 
@@ -397,18 +397,15 @@ test.describe("soft wrapping", () => {
       });
       const right = page.locator(".cm-editor.cm-merge-b");
       await right.evaluate(async (ed) => {
-        const path = "/node_modules/.vite/deps/@codemirror_view.js";
-        const { EditorView } = await import(/* @vite-ignore */ path);
-        const view = EditorView.findFromDOM(ed)!;
+        const view = (ed.querySelector(".cm-content") as unknown as { cmTile: { view: EditorView } }).cmTile.view;
+        const View = view.constructor as typeof EditorView;
         const pos = view.state.doc.line(125).from;
-        view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+        view.dispatch({ selection: { anchor: pos }, effects: View.scrollIntoView(pos, { y: "center" }) });
         view.focus();
       });
       const topLine = () =>
         right.evaluate(async (ed) => {
-          const path = "/node_modules/.vite/deps/@codemirror_view.js";
-          const { EditorView } = await import(/* @vite-ignore */ path);
-          const v = EditorView.findFromDOM(ed)!;
+          const v = (ed.querySelector(".cm-content") as unknown as { cmTile: { view: EditorView } }).cmTile.view;
           const outer = ed.closest<HTMLElement>(".cm-mergeView");
           const top = Math.max(v.scrollDOM.getBoundingClientRect().top, outer?.getBoundingClientRect().top ?? 0);
           return v.state.doc.lineAt(v.lineBlockAtHeight(Math.max(0, top - v.documentTop)).from).number;
@@ -419,15 +416,14 @@ test.describe("soft wrapping", () => {
       const checkbox = page.getByRole("menuitemcheckbox", { name: "Use Soft Wraps", exact: true });
       await expect(checkbox).toHaveAttribute("aria-checked", "false");
       await checkbox.click();
-      await expect(page.locator(".cm-lineWrapping")).toHaveCount(count);
+      await expect(editors.locator(".cm-lineWrapping")).toHaveCount(count);
       await expect.poll(async () => Math.abs((await topLine()) - before)).toBeLessThanOrEqual(3);
       await expect(page.locator('[data-wrap-identity="original"]')).toHaveCount(count);
       await right.evaluate(async (ed) => {
-        const path = "/node_modules/.vite/deps/@codemirror_view.js";
-        const { EditorView } = await import(/* @vite-ignore */ path);
-        const v = EditorView.findFromDOM(ed)!;
+        const v = (ed.querySelector(".cm-content") as unknown as { cmTile: { view: EditorView } }).cmTile.view;
+        const View = v.constructor as typeof EditorView;
         if (v.state.doc.lineAt(v.state.selection.main.head).number !== 125) throw new Error("Selection lost");
-        v.dispatch({ effects: EditorView.scrollIntoView(0, { y: "start" }) });
+        v.dispatch({ effects: View.scrollIntoView(0, { y: "start" }) });
       });
       const first = right.locator(".cm-content > .cm-line").first();
       await expect.poll(() => first.evaluate((line) => line.getBoundingClientRect().height)).toBeGreaterThan(100);
@@ -447,10 +443,9 @@ test.describe("soft wrapping", () => {
           await expect
             .poll(async () => {
               const tops = await editors.evaluateAll(async (eds) => {
-                const path = "/node_modules/.vite/deps/@codemirror_view.js";
-                const { EditorView } = await import(/* @vite-ignore */ path);
                 return eds.map((ed) => {
-                  const view = EditorView.findFromDOM(ed)!;
+                  const view = (ed.querySelector(".cm-content") as unknown as { cmTile: { view: EditorView } }).cmTile
+                    .view;
                   return view.documentTop + view.lineBlockAt(view.state.doc.line(2).from).bottom;
                 });
               });
@@ -492,7 +487,7 @@ test.describe("soft wrapping", () => {
           await expect(action).toHaveAttribute("aria-checked", "true");
           await action.click();
         }
-        await expect(page.locator(".cm-lineWrapping")).toHaveCount(i % 2 === 0 ? 0 : count);
+        await expect(editors.locator(".cm-lineWrapping")).toHaveCount(i % 2 === 0 ? 0 : count);
       }
       const persisted = await page.evaluate(
         () => JSON.parse(localStorage.getItem("openidea.vcs.diffOptions")!).softWrap,

@@ -3,35 +3,17 @@
  * backend (`window_open_project` / `window_new`) and told what to open via a
  * pending launch, taken here on startup and on `openidea://launch`.
  *
- * Loose files opened without a project (dropped on the Welcome screen, File ›
- * Open File…, a file path on the command line) open in LightEdit: a window with
- * editor tabs only. One LightEdit window collects them all.
  */
-import { executeAction, type Action } from "@/platform/actions";
-import { t, tx } from "@/platform/i18n";
+import type { Action } from "@/platform/actions";
+import { t } from "@/platform/i18n";
 import { call, commands, isCancelled, isTauri } from "@/platform/ipc";
-import { ipcPath } from "@/platform/paths";
 import { isWebMode } from "@/platform/webBridge";
-import {
-  basename,
-  confirmLeaveProject,
-  dirname,
-  openLightEdit,
-  openLightEditUntitled,
-  openProject,
-  provideStartupLaunch,
-  useProject,
-} from "@/platform/project";
-import { confirmProjectTrust } from "@/platform/projectTrust";
-import { ask, confirm } from "@/workbench/messages";
-import { connectRemote, isRemoteWindow, parseRemoteLocation } from "@/platform/remote";
+import { basename, confirmLeaveProject, openProject, provideStartupLaunch, useProject } from "@/platform/project";
 import { holdSplash } from "@/platform/splash";
-import { editorService, maybeEditorService, notifications } from "@/workbench/contributions";
-import { chooseProjectWindow, openRemoteProject, type ProjectWindowOverride } from "@/workbench/projectWindow";
+import { maybeEditorService, notifications } from "@/workbench/contributions";
+import { chooseProjectWindow, type ProjectWindowOverride } from "@/workbench/projectWindow";
 import { openTabColorPicker } from "@/workbench/TabColorPicker";
 import { cycleWindowTab, useWindowGroup } from "@/platform/windowGroups";
-import { editorSwitching } from "@/editor/api";
-import { showWorkspaceDialog } from "./WorkspaceDialog";
 import { sharedWindowActions } from "./sharedWindowActions";
 
 export const LAUNCH_EVENT = "openidea://launch";
@@ -58,20 +40,10 @@ function openFailed(path: string, e: unknown) {
 
 /** Opens project `path` in this window; true once it is this window's project. */
 async function openHere(path: string): Promise<boolean> {
-  if (!isRemoteWindow() && useProject.getState().project?.root === path) return true;
-  // A folder of a WSL distro runs there, not as a network folder; the window then drops untitled buffers.
-  const wsl = await commands.wslResolve(path).catch(() => null);
+  if (useProject.getState().project?.root === path) return true;
+  if (!(await confirmLeaveProject())) return false;
   try {
-    // Asked before leaving, so Don't Open keeps the current project and its processes running.
-    if (!wsl) await confirmProjectTrust(path, "local");
-  } catch (e) {
-    openFailed(path, e);
-    return false;
-  }
-  if (!(await confirmLeaveProject(!wsl))) return false;
-  try {
-    if (wsl) await connectRemote(wsl.target, wsl.path);
-    else await openProject(path);
+    await openProject(path);
     return true;
   } catch (e) {
     maybeEditorService()?.cancelClose?.();
@@ -80,110 +52,30 @@ async function openHere(path: string): Promise<boolean> {
   }
 }
 
-/** Caret positions of files opened from the command line (`--line` / `--column`), 0-based. */
-type Positions = ReadonlyArray<{ path: string; line: number; column: number }>;
-
-/** Opens `files` as editor tabs of this window, focusing the last. */
-async function openInEditor(files: readonly string[], positions: Positions = []): Promise<void> {
-  for (const [i, path] of files.entries()) {
-    const at = positions.find((p) => p.path === path);
-    // oxlint-disable-next-line no-await-in-loop -- tabs open in argument order so the last file is focused
-    await editorService()
-      .openFile(path, {
-        focus: i === files.length - 1,
-        ...(at ? { selection: { line: at.line, col: at.column } } : {}),
-      })
-      .catch((e) => openFailed(path, e));
-  }
-}
-
-/** Opens `files` in this window: in its project's editor or, without one, in LightEdit. */
-async function openFilesHere(files: readonly string[], positions: Positions = []): Promise<void> {
-  const s = useProject.getState();
-  if (!s.project && !s.lightEdit) {
-    try {
-      await openLightEdit(files[0]!);
-    } catch (e) {
-      return openFailed(files[0]!, e);
-    }
-  }
-  await openInEditor(files, positions);
-}
-
-/**
- * Opens loose `files`: in this window's local project; else a file inside a project open in
- * another window opens there and the rest in LightEdit (this window's session, the LightEdit
- * window, or this window turns into one; a remote project window gets a new one).
- */
-export async function openFiles(files: readonly string[]): Promise<void> {
-  if (!files.length) return;
-  const s = useProject.getState();
-  if (s.project && !isRemoteWindow()) return openInEditor(files);
-  if (desktopOnly()) return;
-  try {
-    const here = await call(commands.windowOpenFiles([...files]));
-    if (here.length) await openFilesHere(here);
-  } catch (e) {
-    openFailed(files[0]!, e);
-  }
-}
-
 const pathIsDir = (path: string) => call(commands.fsReadDir(path)).then(() => true);
 
-/** A file that names the project around it: dropping it opens that folder, as a double-click would. */
-const projectMarker = /\.uproject$/i;
-
-/** Opens dropped paths: files as loose files ({@link openFiles}), the first folder as a project. */
+/** Opens the first repository folder from dropped paths. */
 export async function openPaths(
   paths: readonly string[],
   isDir: (path: string) => Promise<boolean> = pathIsDir,
 ): Promise<void> {
-  const kinds = await Promise.all(paths.map((p) => isDir(p).catch(() => false)));
-  // An Unreal project is dragged in as its `.uproject`, which names the folder to open.
-  const marker = paths.find((p, i) => !kinds[i] && projectMarker.test(p));
-  const files = paths.filter((p, i) => !kinds[i] && p !== marker);
-  const dir = paths.find((_, i) => kinds[i]) ?? (marker ? dirname(marker) : undefined);
-  await openFiles(files);
-  if (dir) await openProjectWithPolicy(dir);
+  const kinds = await Promise.all(paths.map((path) => isDir(path).catch(() => false)));
+  const folder = paths.find((_, index) => kinds[index]);
+  if (folder) await openProjectWithPolicy(folder);
 }
 
-/**
- * `window_open_project`. When that may create a window, the trust question is asked here
- * first (IntelliJ IDEA asks before the project frame opens): the new window would otherwise
- * show its Welcome screen under the question. A WSL folder opens as a remote project, whose
- * window asks about the distribution's folder itself.
- */
-async function openProjectWindow(path: string, newWindow: boolean, files: readonly string[] = [], inTab = false) {
-  if (newWindow && !(await commands.wslResolve(path).catch(() => null))) await confirmProjectTrust(path, "local");
-  return call(commands.windowOpenProject(path, newWindow, [...files], inTab));
-}
-
-/** The phone has one window: a project opens in it, as a recent project does there. */
-async function openOnPhone(path: string, files: readonly string[]): Promise<void> {
-  if (useProject.getState().project?.root === path) return openInEditor(files);
-  if (!(await confirmLeaveProject(false))) return;
-  const { openPhoneProject } = await import("@/phone/project");
-  try {
-    const next = await openPhoneProject(path);
-    useProject.setState({ project: next, settings: next.settings, lightEdit: false });
-  } catch (e) {
-    maybeEditorService()?.cancelClose?.();
-    openFailed(path, e);
-    return;
-  }
-  await openInEditor(files);
+async function openProjectWindow(path: string, newWindow: boolean, _files: readonly string[] = [], inTab = false) {
+  return call(commands.windowOpenProject(path, newWindow, [], inTab));
 }
 
 /**
  * Opens `path`, focusing the window that already has it. `newWindow`: always a
- * new window; otherwise this window unless it already has a project or LightEdit
- * session. `files` then open in the project's editor.
+ * new window; otherwise this window unless it already has a project.
  */
 export async function openProjectInWindow(path: string, newWindow: boolean, files: readonly string[] = []) {
-  if (import.meta.env.VITE_OPENIDEA_PHONE) return openOnPhone(path, files);
   if (desktopOnly()) return;
   const s = useProject.getState();
-  const inNew = newWindow || s.project !== null || s.lightEdit;
+  const inNew = newWindow || s.project !== null;
   if (inNew && isWebMode()) {
     const url = new URL(window.location.href);
     url.searchParams.set("project", path);
@@ -193,7 +85,7 @@ export async function openProjectInWindow(path: string, newWindow: boolean, file
   }
   try {
     const outcome = await openProjectWindow(path, inNew, files);
-    if (outcome.kind === "current" && (await openHere(path))) await openInEditor(files);
+    if (outcome.kind === "current") await openHere(path);
   } catch (e) {
     openFailed(path, e);
   }
@@ -201,40 +93,30 @@ export async function openProjectInWindow(path: string, newWindow: boolean, file
 
 /**
  * Opens `path` following "Open project in" when this window already has a
- * project or LightEdit session, then `files` in its editor. `override` (a
- * modifier key on a recent project) picks the window instead.
+ * project. `override` (a modifier key on a recent project) picks the window instead.
  */
 export async function openProjectWithPolicy(
   path: string,
   files: readonly string[] = [],
   override?: ProjectWindowOverride | null,
 ): Promise<void> {
-  if (import.meta.env.VITE_OPENIDEA_PHONE) return openOnPhone(path, files);
   if (desktopOnly()) return;
-  const { project: current, lightEdit } = useProject.getState();
-  if (!current && !lightEdit) return openProjectInWindow(path, override === "new", files);
-  if (!isRemoteWindow() && current?.root === path) return openInEditor(files);
-  if (!isRemoteWindow() && current?.workspace?.projects.includes(path)) {
-    await executeAction("project.reveal", path);
-    return openInEditor(files);
-  }
+  const { project: current } = useProject.getState();
+  if (!current) return openProjectInWindow(path, override === "new", files);
+  if (current?.root === path) return;
   const mode = override ?? (await chooseProjectWindow(basename(path)));
   if (!mode) return;
   if (mode === "new") return openProjectInWindow(path, true, files);
-  if (mode === "attach") {
-    await attachProject(path, files);
-    return;
-  }
   if (mode === "tab") {
     await openProjectTab(path, files);
     return;
   }
   try {
     // A window that already has the project is focused instead.
-    const outcome = await call(commands.windowOpenProject(path, false, [...files], false));
-    if (outcome.kind === "current" && (await openHere(path))) await openInEditor(files);
+    const outcome = await call(commands.windowOpenProject(path, false, [], false));
+    if (outcome.kind === "current") await openHere(path);
   } catch {
-    if (await openHere(path)) await openInEditor(files);
+    await openHere(path);
   }
 }
 
@@ -246,69 +128,6 @@ function recentProjectArg(arg: unknown): { path: string; window: ProjectWindowOv
   return { path: arg.path, window: window === "new" || window === "same" ? window : null };
 }
 
-async function attachProject(path: string, files: readonly string[] = []): Promise<void> {
-  try {
-    await confirmProjectTrust(path, "local");
-    if (!(await call(commands.projectTrustStatus(path))).trusted) {
-      notifications().notify({
-        level: "warning",
-        title: tx("Project not attached"),
-        body: tx`Cannot attach ${path} because it is restricted. Open it separately and choose Trust Project, then attach it again.`,
-      });
-      return;
-    }
-    await call(commands.workspaceAttach(path));
-    const project = await commands.projectCurrent();
-    if (project) useProject.setState({ project, settings: project.settings });
-    await executeAction("project.reveal", path);
-    await openInEditor(files);
-  } catch (e) {
-    openFailed(path, e);
-  }
-}
-
-/**
- * Folders dropped from the OS on the Project view's blank area: asks once, then
- * attaches each like File › Attach Project…. Ignored unless every path is a folder.
- * The primary project and folders already attached are skipped with a notice.
- */
-async function attachDroppedFolders(paths: readonly string[]): Promise<void> {
-  if (!paths.length) return;
-  const kinds = await Promise.all(paths.map((p) => call(commands.fsEntryKind(p)).catch(() => null)));
-  if (kinds.some((k) => k !== "dir")) return;
-  const project = useProject.getState().project;
-  if (!project) return;
-  const members = project.workspace?.projects ?? [];
-  const attach: string[] = [];
-  for (const path of paths.map(ipcPath)) {
-    if (path === project.root) skipped(path, "app.window.attachSkippedPrimary");
-    else if (members.includes(path)) skipped(path, "app.window.attachSkippedMember");
-    else if (!attach.includes(path)) attach.push(path);
-  }
-  if (!attach.length) return;
-  const ok = await confirm({
-    title: t("app.window.attachDropTitle"),
-    message:
-      attach.length === 1
-        ? t("app.window.attachDropBody", { name: basename(attach[0]!) })
-        : t("app.window.attachDropBodyMany", { count: attach.length, names: attach.map(basename).join("\n") }),
-    ok: t("app.window.askAttach"),
-  });
-  if (!ok) return;
-  for (const path of attach)
-    // oxlint-disable-next-line no-await-in-loop -- one at a time: each may ask about trust and rewrites the workspace file
-    await attachProject(path);
-}
-
-function skipped(path: string, key: string) {
-  notifications().notify({
-    level: "info",
-    title: t("app.window.attachSkippedTitle"),
-    body: t(key, { name: basename(path) }),
-    key: `app.attach:${path}`,
-  });
-}
-
 /** Opens `path` as a new project tab of this window: a window of its own, joined into this window's group. */
 async function openProjectTab(path: string, files: readonly string[]): Promise<void> {
   try {
@@ -316,13 +135,6 @@ async function openProjectTab(path: string, files: readonly string[]): Promise<v
   } catch (e) {
     openFailed(path, e);
   }
-}
-
-/** LightEdit: opens the current file's folder as a project ("Open project in" applies) and the file there. */
-export async function openLightEditFileAsProject(): Promise<void> {
-  if (!useProject.getState().lightEdit) return;
-  const path = maybeEditorService()?.activePath();
-  if (path) await openProjectWithPolicy(dirname(path), [path]);
 }
 
 /** System Settings › Project › "Default directory" for folder pickers. */
@@ -335,12 +147,6 @@ async function pickFolder(title: string): Promise<string | null> {
   const picked = await open({ directory: true, multiple: false, title, defaultPath: defaultProjectDirectory() });
   const path = Array.isArray(picked) ? picked[0] : picked;
   return path ?? null;
-}
-
-async function pickFiles(title: string): Promise<string[]> {
-  const { open } = await import("@/platform/dialog");
-  const picked = await open({ directory: false, multiple: true, title, defaultPath: defaultProjectDirectory() });
-  return picked === null ? [] : Array.isArray(picked) ? picked : [picked];
 }
 
 /** Takes this window's pending launch (if any) and opens its project, files or diff pair. */
@@ -367,39 +173,10 @@ async function consumePendingLaunch(): Promise<void> {
         });
       });
     }
-    const files = launch.files ?? [];
-    const positions = launch.positions ?? [];
-    if (launch.project && !(await openHere(launch.project))) return;
-    if (launch.diff && launch.diffBeforeFiles) {
-      const diff = launch.diff;
-      await openCliDiff(diff).catch((e) => openFailed(diff.right, e));
-    }
-    if (launch.project) {
-      await openInEditor(files, positions);
-    } else if (files.length) await openFilesHere(files, positions);
-    else if (launch.remote) {
-      const { target, path } = launch.remote;
-      await connectRemote(target, path).catch((e) => openFailed(path, e));
-    }
-    if (launch.diff && !launch.diffBeforeFiles) await openCliDiff(launch.diff);
+    if (launch.project) await openHere(launch.project);
   } finally {
     await call(commands.windowCompleteLaunch());
   }
-}
-
-/**
- * `openidea diff a.txt b.txt [base.txt]`: the two files side by side in the diff viewer (both
- * editable); with a base, the three panes left | base | right.
- * Without a project or LightEdit session the right file opens one first, like a launched file does.
- */
-async function openCliDiff(diff: { left: string; right: string; base?: string | null }): Promise<void> {
-  const s = useProject.getState();
-  if (!s.project && !s.lightEdit) await openLightEdit(diff.right).catch(() => {});
-  const [{ openVcsDiff }, { compareFilesData }] = await Promise.all([
-    import("@/features/vcs/diffInput"),
-    import("@/features/vcs/compareData"),
-  ]);
-  await openVcsDiff({ ...compareFilesData(diff.left, diff.right, diff.base ?? undefined), swappable: !diff.base });
 }
 
 /** Closes the project tabs on `side` of the `arg` tab (default: the current one), keeping that tab. */
@@ -416,108 +193,8 @@ function closeProjectTabs(side: "others" | "left" | "right"): Action["run"] {
   };
 }
 
-const removeProject: Action["run"] = async ({ arg }) => {
-  const current = useProject.getState().project;
-  const workspace = current?.workspace;
-  if (typeof arg !== "string" || !workspace || !workspace.projects.includes(arg)) return;
-  if (workspace.projects[0] === current.root) {
-    if (arg === current.root) return;
-    const result = await ask({
-      title: t("app.window.detachTitle"),
-      body: t("app.window.detachBody", { name: basename(arg) }),
-      buttons: [
-        { id: "cancel", label: t("common.cancel") },
-        { id: "detach", label: t("app.window.detach"), primary: true },
-      ],
-    });
-    if (result.button !== "detach") return;
-  }
-  const project = await call(
-    commands.workspaceUpdate(
-      workspace.name,
-      workspace.projects.filter((p) => p !== arg),
-    ),
-  );
-  useProject.setState({ project, settings: project.settings });
-};
-
 export function windowActions(): Action[] {
   return [
-    {
-      id: "project.attach",
-      title: t("app.action.attachProject"),
-      category: t("app.category.file"),
-      icon: "folder-open",
-      when: "projectLocal && !projectOpenAsk",
-      run: async () => {
-        if (desktopOnly()) return;
-        const path = await pickFolder(t("app.action.attachProject"));
-        if (path) await attachProject(path);
-      },
-    },
-    {
-      // Import Module from Existing Sources for a folder without a build file.
-      id: "project.attachFolder",
-      title: t("app.action.attachProject"),
-      category: t("app.category.file"),
-      hidden: true,
-      when: "projectLocal",
-      run: async ({ arg }) => {
-        if (typeof arg === "string" && !desktopOnly()) await attachProject(arg);
-      },
-    },
-    {
-      // Folders dropped on the Project view's blank area (an array of paths).
-      id: "project.attachDroppedFolders",
-      title: t("app.action.attachProject"),
-      category: t("app.category.file"),
-      hidden: true,
-      when: "projectLocal",
-      run: async ({ arg }) => {
-        if (Array.isArray(arg) && !desktopOnly()) await attachDroppedFolders(arg.filter((p) => typeof p === "string"));
-      },
-    },
-    {
-      id: "workspace.removeProject",
-      title: "Remove from Workspace",
-      category: t("app.category.file"),
-      when: "workspaceOpen && !projectAttached",
-      run: removeProject,
-    },
-    {
-      id: "project.detach",
-      title: "Detach Project",
-      category: t("app.category.file"),
-      when: "projectAttached",
-      run: removeProject,
-    },
-    {
-      id: "workspace.create",
-      title: "New Workspace…",
-      category: t("app.category.file"),
-      icon: "folder",
-      run: () => {
-        if (!desktopOnly()) showWorkspaceDialog("create");
-      },
-    },
-    {
-      id: "workspace.open",
-      title: "Open Workspace…",
-      category: t("app.category.file"),
-      icon: "folder-open",
-      run: async () => {
-        if (desktopOnly()) return;
-        const path = await pickFolder("Open Workspace");
-        if (path) await openProjectWithPolicy(path);
-      },
-    },
-    {
-      id: "workspace.manage",
-      title: "Manage Workspace…",
-      category: t("app.category.file"),
-      when: "workspaceContainer",
-      run: () => showWorkspaceDialog("manage"),
-    },
     {
       id: "window.mergeAllWindows",
       title: "Merge All Project Windows",
@@ -549,8 +226,7 @@ export function windowActions(): Action[] {
         const label = typeof arg === "string" ? arg : tabs.find((tab) => tab.current)?.label;
         const tab = tabs.find((t) => t.label === label);
         if (!tab?.root) return;
-        const remote = parseRemoteLocation(tab.root);
-        const colorName = remote ? basename(remote.path) || tab.name : tab.name;
+        const colorName = tab.name;
         const rect = document.querySelector(`[data-project-tab="${CSS.escape(tab.label)}"]`)?.getBoundingClientRect();
         openTabColorPicker({
           root: tab.root,
@@ -643,50 +319,6 @@ export function windowActions(): Action[] {
       },
     },
     {
-      id: "file.openFile",
-      title: t("app.action.openFile"),
-      category: t("app.category.file"),
-      icon: "file",
-      keywords: ["file", "light edit"],
-      run: async () => {
-        if (desktopOnly()) return;
-        await openFiles(await pickFiles(t("app.window.pickFileTitle")));
-      },
-    },
-    {
-      id: "file.newUntitled",
-      title: t("app.action.newFile"),
-      category: t("app.category.file"),
-      icon: "file-new",
-      keywords: ["new", "create", "untitled", "file", "light edit"],
-      run: async () => {
-        if (desktopOnly()) return;
-        const s = useProject.getState();
-        // A welcome window becomes a LightEdit one first (its buffers need a backend project).
-        if (!s.project && !s.lightEdit) await openLightEditUntitled();
-        await editorService().openUntitled?.({ focus: true });
-      },
-    },
-    {
-      // Files and folders dropped on the Welcome screen.
-      id: "file.openPaths",
-      title: "Open Paths",
-      category: t("app.category.file"),
-      hidden: true,
-      run: async (c) => {
-        if (Array.isArray(c.arg)) await openPaths(c.arg.filter((p): p is string => typeof p === "string"));
-      },
-    },
-    {
-      id: "lightEdit.openProject",
-      title: t("app.action.lightEditOpenProject"),
-      category: t("app.category.file"),
-      icon: "folder-open",
-      keywords: ["light edit", "project", "folder"],
-      when: "lightEdit",
-      run: openLightEditFileAsProject,
-    },
-    {
       // The recent lists pass `{ path, window }` when a modifier key picks the window.
       id: "file.openRecentProject",
       title: t("app.action.openRecentProject"),
@@ -695,14 +327,7 @@ export function windowActions(): Action[] {
       run: async (c) => {
         const recent = recentProjectArg(c.arg);
         if (!recent) return;
-        // Open Recent lists Remote Development projects by their location (`ssh://host/path`).
-        const remote = parseRemoteLocation(recent.path);
-        if (!remote) return openProjectWithPolicy(recent.path, [], recent.window);
-        try {
-          await openRemoteProject(remote.target, remote.path, undefined, recent.window);
-        } catch (e) {
-          openFailed(remote.path, e);
-        }
+        return openProjectWithPolicy(recent.path, [], recent.window);
       },
     },
     {
@@ -715,7 +340,6 @@ export function windowActions(): Action[] {
         if (typeof c.arg === "string") return openProjectWithPolicy(c.arg);
         const arg = c.arg as { path?: unknown; newWindow?: unknown } | null;
         if (!arg || typeof arg.path !== "string" || typeof arg.newWindow !== "boolean") return;
-        if (import.meta.env.VITE_OPENIDEA_PHONE) return openOnPhone(arg.path, []);
         try {
           const outcome = await openProjectWindow(arg.path, arg.newWindow);
           if (outcome.kind === "current") await openHere(arg.path);
@@ -737,28 +361,6 @@ export function windowActions(): Action[] {
     },
     ...sharedWindowActions(),
   ];
-}
-
-async function closeThisWindow(): Promise<void> {
-  if (!isTauri()) return;
-  const { getCurrentWindow } = await import("@tauri-apps/api/window");
-  await getCurrentWindow().close();
-}
-
-/**
- * LightEdit: closing its last editor tab closes the window, through the close guard.
- * The last window returns to Welcome unless "Close the window instead of showing the
- * Welcome screen" is on.
- */
-export function installLightEditAutoClose(closeWindow: () => Promise<void> = closeThisWindow): () => void {
-  const editor = maybeEditorService();
-  const off = editor?.onActiveInputChange?.((input) => {
-    // A mode switch clears and re-fills the tabs in place: while it runs, the
-    // momentarily empty editor must not read as "the user closed everything".
-    if (input || !useProject.getState().lightEdit || editor?.openTabs?.().length || editorSwitching()) return;
-    void closeWindow().catch((e) => console.warn("could not close the window", e));
-  });
-  return () => off?.();
 }
 
 export function installLaunchHandling(): () => void {

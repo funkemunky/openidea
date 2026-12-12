@@ -63,19 +63,17 @@ describe("LightEdit window", () => {
     expect(document.querySelector("[data-stripe-side]")).toBeNull();
   });
 
-  it("hints only at opening files in an empty editor", () => {
+  it("does not offer IDE navigation in an empty editor", () => {
     render(<EmptyEditor />);
-    expect(screen.getByText("Open File")).toBeInTheDocument();
-    expect(screen.getByText("Drop files here to open them")).toBeInTheDocument();
-    for (const project of ["Search Everywhere", "Go to File", "Recent Files", "Navigation Bar"])
-      expect(screen.queryByText(project)).toBeNull();
-  });
-
-  it("keeps the navigation hints in a project window", () => {
-    useProject.setState({ lightEdit: false });
-    render(<EmptyEditor />);
-    expect(screen.getByText("Go to File")).toBeInTheDocument();
-    expect(screen.queryByText("Open File")).toBeNull();
+    for (const hint of [
+      "Open File",
+      "Drop files here to open them",
+      "Search Everywhere",
+      "Go to File",
+      "Recent Files",
+      "Navigation Bar",
+    ])
+      expect(screen.queryByText(hint)).toBeNull();
   });
 
   it("sets the context keys that keep project actions off", () => {

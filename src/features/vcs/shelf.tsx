@@ -42,8 +42,7 @@ import {
   T,
 } from "@/ui";
 import { notifications } from "@/workbench/contributions";
-import { groupOf, moduleOf } from "./changes";
-import { useChangeModules } from "./changeModules";
+import { groupOf } from "./changes";
 import { buildFileTree, dirKeys, type FileTreeNode } from "./fileTree";
 import { activeList, listOf, moveFiles, relOf, updateChangelists, useChangelists } from "./changelists";
 import { useCommit } from "./commitStore";
@@ -70,7 +69,7 @@ import { tx } from "@/platform/i18n";
 
 const DiffEditor = lazyComponent(() => import("./DiffEditor").then((m) => m.DiffEditor));
 
-type ShelfViewOption = "groupByDir" | "groupByModule" | "diffPreview";
+type ShelfViewOption = "groupByDir" | "diffPreview";
 
 function readShelfViewOption(option: ShelfViewOption, fallback: boolean): boolean {
   try {
@@ -598,7 +597,6 @@ interface ShelfNode {
   entry: ShelvedChangeList;
   file?: ShelvedChangeList["files"][number];
   directory?: boolean;
-  module?: boolean;
   label?: string;
   children?: ShelfNode[];
 }
@@ -800,7 +798,7 @@ function ShelfTree({
         if (n.directory) {
           return (
             <>
-              <Icon name={n.module ? "module" : "folder"} size={16} className={viewStyles.icon} />
+              <Icon name={"folder"} size={16} className={viewStyles.icon} />
               <span className={shelfStyles.patchName}>{n.label}</span>
             </>
           );
@@ -852,8 +850,6 @@ export function ShelfPanel() {
   const viewRef = useRef<HTMLButtonElement>(null);
   const [stacked, setStacked] = useState(false);
   const [groupByDir, setGroupByDir] = useState(() => readShelfViewOption("groupByDir", false));
-  const [groupByModule, setGroupByModule] = useState(() => readShelfViewOption("groupByModule", false));
-  const changeModules = useChangeModules();
   const nonModal = useWorkflowSettings((s) => s.vcs.commit.nonModal);
   const [diffPreviewOption, setDiffPreview] = useState(() => readShelfViewOption("diffPreview", true));
   const diffPreview = diffPreviewOption && !nonModal;
@@ -895,33 +891,12 @@ export function ShelfPanel() {
           label: node.name,
           children: node.file ? undefined : node.children.map(convert),
         });
-        if (!groupByModule || !changeModules.length)
-          return { key: entry.id, entry, children: build(entry.files).map(convert) };
-        const byModule = new Map<string, { name: string; files: F[] }>();
-        const loose: F[] = [];
-        for (const file of entry.files) {
-          const rel = file.path.replaceAll("\\", "/");
-          const mod = moduleOf(rel.startsWith("/") || !root ? rel : `${stripSlash(root)}/${rel}`, changeModules);
-          if (!mod) loose.push(file);
-          else
-            (byModule.get(mod.path) ?? byModule.set(mod.path, { name: mod.name, files: [] }).get(mod.path)!).files.push(
-              file,
-            );
-        }
-        const children: ShelfNode[] = [...byModule].map(([path, m]) => ({
-          key: `${entry.id}\u0000m:${path}`,
-          entry,
-          directory: true,
-          module: true,
-          label: m.name,
-          children: build(m.files).map(convert),
-        }));
-        return { key: entry.id, entry, children: [...children, ...build(loose).map(convert)] };
+        return { key: entry.id, entry, children: build(entry.files).map(convert) };
       }),
-    [shelves, groupByDir, groupByModule, changeModules, root],
+    [shelves, groupByDir],
   );
   const allKeys = useMemo(() => shelfDirKeys(nodes), [nodes]);
-  const grouping = `${groupByDir}:${groupByModule}`;
+  const grouping = String(groupByDir);
   const expandedKeys = expanded?.root === root && expanded.grouping === grouping ? expanded.keys : new Set(allKeys);
   const updateExpanded = (keys: Set<string>) => useShelf.setState({ expanded: { root, grouping, keys } });
   const current = selectedShelf ? shelfTarget(selectedShelf) : null;
@@ -988,19 +963,6 @@ export function ShelfPanel() {
                   saveShelfViewOption("groupByDir", value);
                 },
               },
-              ...(changeModules.length > 0
-                ? [
-                    {
-                      label: "Module",
-                      checked: groupByModule,
-                      run: () => {
-                        const value = !groupByModule;
-                        setGroupByModule(value);
-                        saveShelfViewOption("groupByModule", value);
-                      },
-                    },
-                  ]
-                : []),
               ...(nonModal
                 ? []
                 : [

@@ -1,6 +1,5 @@
 import type { Branch, Commit } from "@/bindings";
 import { getAction } from "@/platform/actions";
-import { maybeEditorService, provideEditorService } from "@/workbench/contributions";
 import { createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -51,7 +50,6 @@ import {
   flatFileNodes,
   lineStatRanges,
   logPatchRanges,
-  openChangeSource,
   toLogChanges,
   useLogChanges,
 } from "../logChanges";
@@ -241,29 +239,6 @@ describe("changed files model", () => {
     const [del] = toLogChanges([{ path: "c.ts", kind: "deleted", oldPath: null }], commit);
     const item = changesMenu([del!]).find((i) => "action" in i && i.action === "vcs.log.changes.compareWithLocal");
     expect(item).toMatchObject({ disabled: true });
-  });
-
-  it("jumps only to existing working files from the Git Log", async () => {
-    const paths = ["docs/old-guide.md", "docs/guide.md", "replaced-by-directory.md"];
-    const changes = toLogChanges(
-      paths.map((path) => ({ path, kind: "added", oldPath: null })),
-      commit,
-      "/repo",
-    );
-    fsEntryKind
-      .mockResolvedValueOnce({ status: "error", error: { kind: "notFound", message: "File does not exist" } })
-      .mockResolvedValueOnce({ status: "ok", data: "file" })
-      .mockResolvedValueOnce({ status: "ok", data: "dir" });
-    const previousService = maybeEditorService();
-    const openFile = vi.fn(async () => {});
-    provideEditorService({ ...previousService!, openFile });
-    try {
-      await Promise.all(changes.map(openChangeSource));
-    } finally {
-      provideEditorService(previousService);
-    }
-    expect(fsEntryKind.mock.calls).toEqual(paths.map((path) => [`/repo/${path}`]));
-    expect(openFile.mock.calls).toEqual([[`/repo/${paths[1]}`, { focus: true }]]);
   });
 
   it("enables Open Repository Version for any file with an after revision, including read-only files", () => {

@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { executeAction, getAction } from "@/platform/actions";
-import { resolveActionId } from "@/features/vim/rc";
 import { registerEditorActions } from "./actions";
 import { editorController, useTabs } from "./controller";
 import { initialTabsState, paneIds } from "./model/tabs";
@@ -30,9 +29,8 @@ describe("Window › Editor Tabs › Split and Move", () => {
   it.each([
     ["editor.splitAndMoveRight", "Split and Move Right", "MoveTabRight"],
     ["editor.splitAndMoveDown", "Split and Move Down", "MoveTabDown"],
-  ])("%s is %s in Window, mapped from IDEA's %s", (id, title, ideaId) => {
+  ])("%s is %s in Window, mapped from IDEA's %s", (id, title, _ideaId) => {
     expect(getAction(id)).toMatchObject({ title, category: "Window" });
-    expect(resolveActionId(ideaId)).toBe(id);
   });
 
   it.each([

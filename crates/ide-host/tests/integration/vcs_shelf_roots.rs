@@ -5,13 +5,13 @@ use ide_host::{Host, ops::vcs};
 use std::{path::Path, process::Command, time::Duration};
 
 fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("git").current_dir(root).args(args).output().unwrap();
+    let output =
+        Command::new("git").current_dir(root).args(["-c", "commit.gpgsign=false"]).args(args).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
 async fn open_project(base: &Path, root: &Path, repo_count: usize) -> Host {
     let host = Host::new(common::host_config(base));
-    host.trust.decide(root, true, false).unwrap();
     let project = host.open_project("main", root).unwrap();
     for _ in 0..500 {
         if project.repos().all().len() == repo_count {

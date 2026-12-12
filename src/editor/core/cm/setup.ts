@@ -16,14 +16,12 @@ import {
 } from "@codemirror/view";
 import {
   bracketMatching,
-  indentOnInput,
   indentUnit,
   syntaxHighlighting,
   type LanguageSupport,
   type MatchResult,
 } from "@codemirror/language";
 import { history, indentWithTab } from "@codemirror/commands";
-import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import type { EditorConfigProps } from "@/bindings";
 import type { EditorSettings } from "@/platform/ipc";
 import { editorPrefs, lineCommentStyleFor, type EditorExtras } from "@/platform/editorSettings";
@@ -44,9 +42,7 @@ import { rainbowBrackets } from "./rainbowBrackets";
 import { scopeContext } from "./scopeContext";
 import { stickyMaxLines, stickyScroll } from "./stickyScroll";
 import { findExtension } from "./find";
-import { codeLensExtension } from "./codeLens";
 import { iconAreaExtension } from "./iconArea";
-import { renderedDocsExtension } from "./renderedDocs";
 import {
   caretExtension,
   effectiveAppearance,
@@ -445,20 +441,16 @@ export function baseExtensions(o: SetupOptions): Extension {
     clipboardDocumentPath.of(o.ctx.path),
     clipboardFilesExtension,
     primarySelectionYield,
-    indentOnInput(),
     syntaxHighlightField,
     highlightingLevelField,
     compartments.highlighting.of(syntaxHighlighting(openideaHighlightStyle)),
-    closeBrackets(),
     caretRowHighlight,
     fontZoom,
     methodLinesField,
     findExtension(),
     overviewLane,
     cornerInset,
-    codeLensExtension,
     iconAreaExtension,
-    renderedDocsExtension,
     EditorView.contentAttributes.of({
       spellcheck: "false",
       autocorrect: "off",
@@ -466,7 +458,7 @@ export function baseExtensions(o: SetupOptions): Extension {
       "aria-label": tx`Editor for ${o.ctx.path}`,
     }),
     tabKeymap,
-    keymap.of([...closeBracketsKeymap, ...editorBaseKeymap, indentWithTab]),
+    keymap.of([...editorBaseKeymap, indentWithTab]),
     compartments.language.of(o.language ?? []),
     compartments.comments.of(commentTokens(o.info, o.ctx.language, o.ctx.path)),
     compartments.indent.of(indentExtension(o.indent ?? effectiveIndent(o.settings, o.info), o.formatIndent)),

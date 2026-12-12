@@ -304,10 +304,6 @@ pub(crate) const UTF8_LOG_OUTPUT: [&str; 2] = ["-c", "i18n.logOutputEncoding=UTF
 
 /// Builds a `git` command with the environment every invocation needs.
 pub(crate) fn command(root: &Path) -> IdeResult<Command> {
-    command_with_transport(root, false)
-}
-
-fn command_with_transport(root: &Path, settings_transport: bool) -> IdeResult<Command> {
     let restricted = !crate::execution_allowed();
     let binary = if restricted {
         detected_git().ok_or_else(|| IdeError::unavailable("git executable not found"))?.to_path_buf()
@@ -315,9 +311,7 @@ fn command_with_transport(root: &Path, settings_transport: bool) -> IdeResult<Co
         git_binary()?
     };
     let mut cmd = Command::new(binary);
-    if restricted && settings_transport {
-        restrict_repository_programs(&mut cmd);
-    } else if restricted {
+    if restricted {
         restrict(&mut cmd);
     }
     cmd.current_dir(root)
@@ -646,18 +640,7 @@ fn suppress_credential_prompts(cmd: &mut Command) {
     }
 }
 
-pub(crate) fn settings_transport(
-    root: &Path,
-    args: &[&str],
-    cancel: &CancellationToken,
-    prompts: bool,
-) -> IdeResult<Output> {
-    let max = if prompts { usize::MAX } else { 1 << 20 };
-    run_capture(root, args, None, cancel, max, Credentials::SettingsSync { prompts }, &[])
-}
-
 enum Credentials {
-    SettingsSync { prompts: bool },
     Interactive,
     Saved,
 }
@@ -674,10 +657,10 @@ fn run_capture(
     if cancel.is_cancelled() {
         return Err(IdeError::cancelled());
     }
-    let mut cmd = command_with_transport(root, matches!(credentials, Credentials::SettingsSync { .. }))?;
+    let mut cmd = command(root)?;
     match credentials {
-        Credentials::Interactive | Credentials::SettingsSync { prompts: true } => {}
-        Credentials::Saved | Credentials::SettingsSync { prompts: false } => suppress_credential_prompts(&mut cmd),
+        Credentials::Interactive => {}
+        Credentials::Saved => suppress_credential_prompts(&mut cmd),
     }
     cmd.args(args).envs(env.iter().copied());
     let refresh = IndexRefresh::before(root, args, env);

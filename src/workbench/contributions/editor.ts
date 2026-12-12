@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { PaneShownProvider, usePaneShown } from "@/ui/paneShown";
-import type { Location, SymbolKind } from "@/bindings";
 import type { DragData } from "@/ui/pointerDrag";
 import { create } from "zustand";
 
@@ -526,8 +525,6 @@ export interface EditorService {
   closeInput?(key: string): Promise<boolean>;
   /** Reloads clean open file buffers from disk (e.g. after a server replaces a stub in place). */
   reloadFromDisk?(paths: string[]): Promise<void>;
-  /** Reformat Code on the whole open document at `path` (quietly); whether anything changed. */
-  reformat?(path: string): Promise<boolean>;
   /**
    * Window / project close: prepares every open custom editor document for the
    * Save / Don't Save / Cancel decision (see `EditorCloseSession`).
@@ -543,8 +540,6 @@ export interface EditorService {
   flushSession?(): void;
   /** Edit › Undo / Redo for a focused custom editor that has its own history; false when none takes it. */
   documentHistory?(command: "undo" | "redo"): boolean;
-  /** Go to Declaration's chooser ("Choose Declaration of `name`") over `targets`, below `anchor`. */
-  chooseDeclaration?(targets: DeclarationChoice[], name: string, anchor: { x: number; y: number }): Promise<void>;
   /** Captures current per-split panel percentages so they can be restored after maximizing an editor pane. */
   snapshotSplitLayouts?(): Record<string, Record<string, number>>;
   /** Whether the active editor pane sits in a split whose sibling panes can still be squeezed smaller. */
@@ -555,13 +550,6 @@ export interface EditorService {
   maximizeActiveSplit?(): boolean;
   /** Restores saved editor split layouts, falling back to equal sizes when a split changed. */
   restoreSplitLayouts?(saved?: Record<string, Record<string, number>> | null): boolean;
-}
-
-/** A target of {@link EditorService.chooseDeclaration}: an index symbol's place, name and container. */
-export interface DeclarationChoice extends Location {
-  name: string;
-  kind: SymbolKind;
-  container: string | null;
 }
 
 /** Custom editor documents held still for a window / project close decision. */
@@ -720,48 +708,4 @@ export function registerEditorBanner(banner: EditorBannerContribution): () => vo
       banners.delete(banner.id);
       return { banners };
     });
-}
-
-// File templates contributed by plugins, consumed by the templates feature.
-export const useContributedFileTemplates = create<{ templates: import("@/platform/fileTemplates").FileTemplate[] }>(
-  () => ({ templates: [] }),
-);
-
-export function addContributedFileTemplate(t: import("@/platform/fileTemplates").FileTemplate): () => void {
-  useContributedFileTemplates.setState((s) => ({ templates: [...s.templates.filter((x) => x.id !== t.id), t] }));
-  return () => useContributedFileTemplates.setState((s) => ({ templates: s.templates.filter((x) => x !== t) }));
-}
-
-/**
- * Flush contributed document indexes before workspace usages or refactoring. A refactoring
- * refuses (throws) while an index is incomplete; usages go ahead and resolve `false`, so the
- * results can say they may be incomplete.
- */
-export type DocumentIndexPurpose = "usages" | "refactor";
-type DocumentIndexSync = (path: string, purpose: DocumentIndexPurpose) => Promise<boolean | void>;
-const documentIndexSync = new Set<DocumentIndexSync>();
-export function registerDocumentIndexSync(sync: DocumentIndexSync): () => void {
-  documentIndexSync.add(sync);
-  return () => {
-    documentIndexSync.delete(sync);
-  };
-}
-export async function synchronizeDocumentIndexes(path: string, purpose: DocumentIndexPurpose): Promise<boolean> {
-  const complete = await Promise.all([...documentIndexSync].map((sync) => sync(path, purpose)));
-  return complete.every((c) => c !== false);
-}
-
-/** Read-only named snippets supplied by plugins. */
-export interface ContributedSnippet {
-  id: string;
-  pluginName: string;
-  language: string;
-  prefixes: string[];
-  body: string;
-  description: string;
-}
-export const useContributedSnippets = create<{ snippets: ContributedSnippet[] }>(() => ({ snippets: [] }));
-export function addContributedSnippets(snippets: ContributedSnippet[]): () => void {
-  useContributedSnippets.setState((s) => ({ snippets: [...s.snippets, ...snippets] }));
-  return () => useContributedSnippets.setState((s) => ({ snippets: s.snippets.filter((x) => !snippets.includes(x)) }));
 }

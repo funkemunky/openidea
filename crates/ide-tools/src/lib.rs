@@ -1,25 +1,12 @@
-//! Language server / debug adapter installer.
+//! Managed GitHub CLI installation and detection.
 //!
-//! A registry of installable tools keyed by the server / adapter `name` used
-//! in `languages/*.toml`, detection (managed tools dir, then `PATH`), and
-//! installers that never need `sudo`: everything goes to
-//! `<app-data>/tools/<name>/` (npm packages to `<app-data>/tools/node_modules`),
-//! except toolchain-managed components (`rustup component`, `pip --user`).
-//!
-//! Language servers find managed tools once [`extend_process_path`] has put
-//! [`tools_bin_dirs`] on the process `PATH` at startup.
-//!
-//! GitHub API downloads prefer `GITHUB_TOKEN`, then `GH_TOKEN`, then the active
-//! `github.com` account from `gh auth token --hostname github.com`. The CLI is
-//! optional; absent credentials retain anonymous downloads. Tokens are passed
-//! to curl over stdin, never stored in tool manifests or command arguments, and
-//! are not sent to other download origins. CLI lookup is cancellable and bounded.
+//! The GitHub CLI is installed under the app's tools directory. Downloads can
+//! use the configured mirror and GitHub credentials without storing tokens in
+//! installer manifests or command arguments.
 
 pub mod archive;
 mod bundled;
 mod dotnet;
-pub mod formatter;
-pub mod jdk;
 pub mod mirror;
 mod moved_venv;
 pub mod platform;
@@ -27,7 +14,6 @@ pub mod platform;
 pub mod portable_update;
 mod process;
 pub mod registry;
-pub mod server;
 pub mod sources;
 pub mod vue;
 

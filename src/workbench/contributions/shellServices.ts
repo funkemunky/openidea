@@ -1,16 +1,6 @@
+import type { CommitSelection } from "@/platform/gitCommitSelection";
 import type { ReactNode } from "react";
-import type {
-  CommitSelection,
-  ConsoleLinkRule,
-  ConsoleRule,
-  FileMatches,
-  RunConfig,
-  RunId,
-  SearchQuery,
-} from "@/bindings";
-import { notifyEach } from "@/platform/listeners";
 import type { MenuItem } from "@/ui/Menu";
-import { create } from "zustand";
 import type { EditorService } from "./editor";
 
 export interface ToolWindowService {
@@ -87,41 +77,11 @@ export type EmbeddedTerminalFactory = (
   options: EmbeddedTerminalOptions,
 ) => Promise<EmbeddedTerminal>;
 
-/**
- * The output of Run sessions, by process: lets the Debug console of a debugger
- * attached to a process the Run feature started (Maven, Gradle, Spring Boot…)
- * show that process's output. Provided by the run feature.
- */
-export interface RunOutputService {
-  /**
-   * Calls `listener` with the output so far, then with each new chunk, until the
-   * returned function is called. A process no Run session owns gets nothing.
-   */
-  subscribe(process: RunId, listener: (kind: "stdout" | "stderr" | "system", text: string) => void): () => void;
-}
-
-export interface RunConfigurationCheckResult {
-  name: string;
-  status: "notStarted" | "stopped" | "finished";
-  exitCode?: number | null;
-  failedTests?: number;
-  review?: () => void;
-}
-
-export interface RunConfigurationCheckService {
-  configurations(): readonly RunConfig[];
-  subscribe(listener: () => void): () => void;
-  run(id: string, signal: AbortSignal): Promise<RunConfigurationCheckResult[]>;
-}
-
 const services: {
   editor?: EditorService;
   toolWindows?: ToolWindowService;
   notifications?: NotificationService;
   embeddedTerminal?: EmbeddedTerminalFactory;
-  runOutput?: RunOutputService;
-  runConfigurationChecks?: RunConfigurationCheckService;
-  hasRunConfiguration?: (kind: string, directory: string) => boolean;
 } = {};
 
 function need<T>(s: T | undefined, name: string): T {
@@ -133,15 +93,6 @@ export const provideEditorService = (s: EditorService | undefined) => void (serv
 export const provideToolWindowService = (s: ToolWindowService) => void (services.toolWindows = s);
 export const provideNotificationService = (s: NotificationService) => void (services.notifications = s);
 export const provideEmbeddedTerminal = (f: EmbeddedTerminalFactory | undefined) => void (services.embeddedTerminal = f);
-export const provideRunOutput = (s: RunOutputService | undefined) => void (services.runOutput = s);
-export const provideRunConfigurationChecks = (s: RunConfigurationCheckService | undefined) =>
-  void (services.runConfigurationChecks = s);
-export const runConfigurationChecks = () => services.runConfigurationChecks;
-export const provideRunConfigurationLookup = (lookup: typeof services.hasRunConfiguration) =>
-  void (services.hasRunConfiguration = lookup);
-export const hasRunConfiguration = (kind: string, directory: string): boolean =>
-  services.hasRunConfiguration?.(kind, directory) ?? false;
-
 export const editorService = (): EditorService => need(services.editor, "editor");
 export const toolWindowService = (): ToolWindowService => need(services.toolWindows, "toolWindows");
 export const notifications = (): NotificationService =>
@@ -156,8 +107,6 @@ let projectItemMenuImpl: ProjectItemMenu | undefined;
 export const provideProjectItemMenu = (f: ProjectItemMenu | undefined) => void (projectItemMenuImpl = f);
 /** The navigation bar's right-click: the same menu as the item in the Project view. */
 export const projectItemMenu = (): ProjectItemMenu | undefined => projectItemMenuImpl;
-/** Run output by process; provided by the run feature. */
-export const runOutput = (): RunOutputService | undefined => services.runOutput;
 
 /**
  * The commit being prepared (the Commit tool window or dialog), for plugins:
@@ -189,63 +138,9 @@ export interface CommitChanges {
   patch: string;
 }
 
-/** Opening database views, provided by the Database feature (plugins' `database.open-*`). */
-
 let commitServiceImpl: CommitService | undefined;
 export const provideCommitService = (s: CommitService | undefined) => void (commitServiceImpl = s);
 export const maybeCommitService = (): CommitService | undefined => commitServiceImpl;
-
-/** Editor-backed results, recomputed on rerun without reading files from disk. */
-export interface FindResultsSource {
-  title: string;
-  query: SearchQuery;
-  read(): FileMatches;
-}
-
-let findResultsOpener: ((source: FindResultsSource) => void) | undefined;
-
-export function provideFindResults(opener: (source: FindResultsSource) => void): () => void {
-  findResultsOpener = opener;
-  return () => {
-    if (findResultsOpener === opener) findResultsOpener = undefined;
-  };
-}
-
-export function showFindResults(source: FindResultsSource) {
-  findResultsOpener?.(source);
-}
-
-// ---------------------------------------------------------------------------
-// Console highlight rules: plugins supply them, the Run and Debug consoles apply
-// them to process output (`ui/consoleRules`).
-
-export const useConsoleRules = create<{ providers: ReadonlyMap<string, readonly ConsoleRule[]> }>(() => ({
-  providers: new Map(),
-}));
-
-/** Replaces the rules of one provider (a plugin id); an empty list removes them. */
-export function setConsoleRules(provider: string, rules: readonly ConsoleRule[]) {
-  useConsoleRules.setState((s) => {
-    const providers = new Map(s.providers);
-    if (rules.length) providers.set(provider, rules);
-    else if (!providers.delete(provider)) return s;
-    return { providers };
-  });
-}
-
-export const useConsoleLinks = create<{ providers: ReadonlyMap<string, readonly ConsoleLinkRule[]> }>(() => ({
-  providers: new Map(),
-}));
-
-/** Replaces the clickable link rules of one provider (a plugin id); an empty list removes them (API 1.21). */
-export function setConsoleLinks(provider: string, rules: readonly ConsoleLinkRule[]) {
-  useConsoleLinks.setState((s) => {
-    const providers = new Map(s.providers);
-    if (rules.length) providers.set(provider, rules);
-    else if (!providers.delete(provider)) return s;
-    return { providers };
-  });
-}
 
 // ---------------------------------------------------------------------------
 // Processes a closing window or project would terminate. Features that own
@@ -291,33 +186,6 @@ export async function runningProcesses(): Promise<RunningProcess[]> {
     seen.add(p.name);
     return true;
   });
-}
-
-export interface RunningAgentTask {
-  id: string;
-  title: string;
-}
-
-export interface RunningAgentTasksProvider {
-  running(): RunningAgentTask[] | Promise<RunningAgentTask[]>;
-  setAutoResumeOnce(ids: string[], enabled: boolean): Promise<void>;
-}
-
-let runningAgentTasksProvider: RunningAgentTasksProvider | null = null;
-
-export function registerRunningAgentTasksProvider(p: RunningAgentTasksProvider): () => void {
-  runningAgentTasksProvider = p;
-  return () => {
-    if (runningAgentTasksProvider === p) runningAgentTasksProvider = null;
-  };
-}
-
-export async function runningAgentTasks(): Promise<RunningAgentTask[]> {
-  return (await runningAgentTasksProvider?.running()) ?? [];
-}
-
-export async function setAgentAutoResumeOnce(ids: string[], enabled: boolean): Promise<void> {
-  await runningAgentTasksProvider?.setAutoResumeOnce(ids, enabled);
 }
 
 export interface FontZoomSurfaceOptions {
@@ -372,42 +240,4 @@ export function resetSurfaceFontZoom(): void {
   for (const entry of fontZoomSurfaces.values()) {
     if (!entry.isolated) entry.step(0);
   }
-}
-
-// ---------------------------------------------------------------------------
-// Search Everywhere categories. Custom categories are opt-in tabs, never All sources.
-export type SearchCategoryId = `plugin:${string}:${string}`;
-export interface SearchCategory {
-  id: SearchCategoryId;
-  title: string;
-  search(
-    request: import("@/bindings").RequestId,
-    query: string,
-    limit: number,
-  ): Promise<import("@/bindings").PluginSearchPage>;
-  /** Resolve within this provider, rather than looking up an ambiguous global action id. */
-  command(id: string): import("@/platform/actions").Action | undefined;
-}
-const searchCategoryProviders = new Map<SearchCategoryId, SearchCategory>();
-const searchCategoryListeners = new Set<() => void>();
-export function searchCategories(): readonly SearchCategory[] {
-  return [...searchCategoryProviders.values()];
-}
-export function onSearchCategoriesChanged(listener: () => void): () => void {
-  searchCategoryListeners.add(listener);
-  return () => {
-    searchCategoryListeners.delete(listener);
-  };
-}
-function searchCategoriesChanged() {
-  notifyEach(searchCategoryListeners, (listener) => listener(), "search categories changed");
-}
-export function registerSearchCategory(category: SearchCategory): () => void {
-  searchCategoryProviders.set(category.id, category);
-  searchCategoriesChanged();
-  return () => {
-    if (searchCategoryProviders.get(category.id) !== category) return;
-    searchCategoryProviders.delete(category.id);
-    searchCategoriesChanged();
-  };
 }

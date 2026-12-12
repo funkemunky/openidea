@@ -17,6 +17,13 @@ function resolveLocal(fromFile: string, spec: string): string | null {
 }
 
 describe("settingsWindowBoot static module graph", () => {
+  it("activates Git settings without IDE feature pages", () => {
+    const source = readFileSync(resolve(SRC, "settingsWindowBoot.ts"), "utf8");
+    expect(source).toContain('["vcs", vcsPages]');
+    expect(source).toContain('["github", githubPages]');
+    for (const feature of ["agents", "database", "plugins", "templates", "todo", "tools", "vim"])
+      expect(source).not.toContain(`./features/${feature}/`);
+  });
   it("stays isolated from Workbench, CodeMirror, xterm, and non-settings editor modules", () => {
     const root = resolve(SRC, "settingsWindowBoot.ts");
     const visited = new Set<string>();

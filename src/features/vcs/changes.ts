@@ -11,7 +11,6 @@ import {
   stripSlash,
   type EffectiveKind,
 } from "./model";
-import type { ChangeModule } from "./changeModules";
 import type { DiffData } from "./diffInput";
 import type { RepoHead } from "./store";
 
@@ -58,8 +57,6 @@ export interface ChangeNode {
   path?: string;
   /** Repository root of a repository grouping node. */
   repository?: string;
-  /** Module root path of a module grouping node. */
-  module?: string;
   /** A renamed file's origin, after its name: `- moved from ../old/`. */
   origin?: string;
   /** Detail text: the relative directory (flat mode) or a repository's branch. */
@@ -242,69 +239,6 @@ function headHint(head: RepoHead | undefined): Pick<ChangeNode, "detail" | "deta
   return {};
 }
 
-/** Innermost module holding `path`, or null when outside every known module. */
-export function moduleOf(path: string, modules: readonly ChangeModule[]): ChangeModule | null {
-  const p = stripSlash(path);
-  let best: ChangeModule | null = null;
-  for (const mod of modules) {
-    if ((p === mod.path || p.startsWith(`${mod.path}/`)) && (!best || mod.path.length > best.path.length)) best = mod;
-  }
-  return best;
-}
-
-/** With `Group By › Module`, a node per module holding its changes above the directory/file level. */
-function moduleNodes(
-  files: readonly FileStatus[],
-  baseRoot: string,
-  projectRoot: string,
-  group: GroupId,
-  groupByDir: boolean,
-  scope: string,
-  modules: readonly ChangeModule[],
-): ChangeNode[] {
-  if (!modules.length) return childNodes(files, baseRoot, group, groupByDir, scope);
-  const byMod = new Map<ChangeModule, FileStatus[]>();
-  const loose: FileStatus[] = [];
-  for (const f of files) {
-    const mod = moduleOf(f.path, modules);
-    if (!mod) {
-      loose.push(f);
-      continue;
-    }
-    let list = byMod.get(mod);
-    if (!list) byMod.set(mod, (list = []));
-    list.push(f);
-  }
-  const cleanProject = stripSlash(projectRoot);
-  const grouped = [...byMod]
-    .sort(([a], [b]) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path))
-    .map(([mod, own]): ChangeNode => {
-      const isRootModule = !!cleanProject && mod.path === cleanProject;
-      const rel = isRootModule ? "" : cleanProject ? relTo(cleanProject, mod.path) : mod.path;
-      const detail = isRootModule
-        ? mod.name !== baseName(mod.path)
-          ? baseName(mod.path)
-          : undefined
-        : rel && rel !== mod.name
-          ? rel === mod.path
-            ? dirName(mod.path) || undefined
-            : rel
-          : undefined;
-      return {
-        key: `${scope}:mod:${mod.path}`,
-        type: "dir",
-        label: mod.name,
-        group,
-        children: childNodes(own, mod.path, group, groupByDir, `${scope}@mod:${mod.path}`),
-        files: own,
-        path: mod.path,
-        module: mod.path,
-        ...(detail ? { detail } : {}),
-      };
-    });
-  return [...grouped, ...(loose.length ? childNodes(loose, baseRoot, group, groupByDir, scope) : [])];
-}
-
 /** With several repositories, a node per repository (IDEA's "Group by Repository") above the files. */
 function repoNodes(
   files: readonly FileStatus[],
@@ -314,9 +248,8 @@ function repoNodes(
   scope: string,
   repos: readonly string[],
   heads: Readonly<Record<string, RepoHead>>,
-  modules: readonly ChangeModule[],
 ): ChangeNode[] {
-  if (repos.length < 2) return moduleNodes(files, root, root, group, groupByDir, scope, modules);
+  if (repos.length < 2) return childNodes(files, root, group, groupByDir, scope);
   const byRepo = new Map<string, FileStatus[]>();
   for (const f of files) {
     const repo = rootOf(f.path, repos) ?? root;
@@ -332,7 +265,7 @@ function repoNodes(
       type: "dir" as const,
       label: repoLabel(repo, root),
       group,
-      children: moduleNodes(own, repo, root, group, groupByDir, `${scope}@${repo}`, modules),
+      children: childNodes(own, repo, group, groupByDir, `${scope}@${repo}`),
       files: own,
       path: repo,
       repository: repo,
@@ -370,12 +303,9 @@ export function buildChangeTree(
   byRepo = true,
   showUnversionedSeparately = true,
   ignored: FileStatus[] = [],
-  modules: readonly ChangeModule[] = [],
-  byModule = false,
   indexed: (path: string) => boolean = () => true,
 ): ChangeNode[] {
   const repoRoots = byRepo ? repos : [];
-  const moduleList = byModule ? modules : [];
   const byGroup = new Map<GroupId, FileStatus[]>();
   for (const fs of status) {
     const kind = groupOf(fs) ?? (byStaging && addedThenDeleted(fs) ? "changes" : null);
@@ -397,7 +327,7 @@ export function buildChangeTree(
       ];
       for (const [side, own] of sides) {
         if (!own.length) continue;
-        const children = repoNodes(own, root, side, groupByDir, side, repoRoots, heads, moduleList);
+        const children = repoNodes(own, root, side, groupByDir, side, repoRoots, heads);
         roots.push({
           key: `group:${side}`,
           type: "group",
@@ -414,7 +344,7 @@ export function buildChangeTree(
           type: "group",
           label: GROUP_LABEL.changes,
           group: g,
-          children: repoNodes(others, root, g, groupByDir, g, repoRoots, heads, moduleList),
+          children: repoNodes(others, root, g, groupByDir, g, repoRoots, heads),
           files: others,
         });
       }
@@ -442,7 +372,7 @@ export function buildChangeTree(
           type: "group",
           label: l.name,
           group: g,
-          children: tagList(repoNodes(own, root, g, groupByDir, scope, repoRoots, heads, moduleList), l.id),
+          children: tagList(repoNodes(own, root, g, groupByDir, scope, repoRoots, heads), l.id),
           files: own,
           changelist: l.id,
           active: l.id === lists.active,
@@ -452,7 +382,7 @@ export function buildChangeTree(
       continue;
     }
     if (!files.length) continue;
-    const children = repoNodes(files, root, g, groupByDir, g, repoRoots, heads, moduleList);
+    const children = repoNodes(files, root, g, groupByDir, g, repoRoots, heads);
     roots.push({ key: `group:${g}`, type: "group", label: GROUP_LABEL[g], group: g, children, files });
   }
   if (ignored.length) {
@@ -461,7 +391,7 @@ export function buildChangeTree(
       type: "group",
       label: GROUP_LABEL.ignored,
       group: "ignored",
-      children: repoNodes(ignored, root, "ignored", groupByDir, "ignored", repoRoots, heads, moduleList),
+      children: repoNodes(ignored, root, "ignored", groupByDir, "ignored", repoRoots, heads),
       files: ignored,
     });
   }
@@ -483,7 +413,7 @@ export interface ChainFile {
 
 /**
  * A diff chain's files as the change tree groups them, for the diff window's files popup:
- * one node per tag in the order the chain first meets it, then repositories, modules and
+ * one node per tag in the order the chain first meets it, then repositories and
  * directories as {@link buildChangeTree} builds them. Each file node keeps its entry's
  * `status` object, so `files[0]` finds the chain entry.
  */
@@ -494,11 +424,8 @@ export function chainChangeTree(
   repos: readonly string[] = [],
   heads: Readonly<Record<string, RepoHead>> = {},
   byRepo = true,
-  modules: readonly ChangeModule[] = [],
-  byModule = false,
 ): ChangeNode[] {
   const repoRoots = byRepo ? repos : [];
-  const moduleList = byModule ? modules : [];
   const tags = new Map<string, { tag: ChainTag | undefined; files: FileStatus[] }>();
   for (const { status, tag } of files) {
     const id = tag ? `${tag.group}:${tag.list ?? ""}` : "";
@@ -508,7 +435,7 @@ export function chainChangeTree(
   }
   const untagged = tags.get("");
   if (tags.size === 1 && untagged) {
-    return repoNodes(untagged.files, root, "changes", groupByDir, "chain", repoRoots, heads, moduleList);
+    return repoNodes(untagged.files, root, "changes", groupByDir, "chain", repoRoots, heads);
   }
   return [...tags].map(([id, { tag, files: own }]) => {
     const group = tag?.group ?? "changes";
@@ -518,7 +445,7 @@ export function chainChangeTree(
       type: "group" as const,
       label: tag?.list ?? GROUP_LABEL[group],
       group,
-      children: repoNodes(own, root, group, groupByDir, scope, repoRoots, heads, moduleList),
+      children: repoNodes(own, root, group, groupByDir, scope, repoRoots, heads),
       files: own,
       ...(tag?.list !== undefined && { changelist: tag.list }),
     };
@@ -729,11 +656,10 @@ export function ignoreTargets(nodes: readonly ChangeNode[], repos: readonly stri
   const add = (n: ChangeNode) => {
     const untracked = n.files.filter((f) => f.unstaged === "untracked");
     if (!untracked.length) return;
-    // A repository or module node's path is the root itself, which cannot be ignored.
+    // A repository node's path is the root itself, which cannot be ignored.
     if (
       n.type === "dir" &&
       !n.repository &&
-      !n.module &&
       n.path &&
       n.files.length === untracked.length &&
       !roots.has(stripSlash(n.path))

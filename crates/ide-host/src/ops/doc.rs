@@ -12,10 +12,6 @@ pub async fn doc_open(host: &Host, window: &str, path: PathBuf) -> IdeResult<Doc
     let project = host.project(window)?;
     host.blocking(move || {
         let info = project.documents.open(&path)?;
-        project.index.mark_recent(&path);
-        if let Some(dir) = path.parent().filter(|_| project.light) {
-            project.watch_light_dir(dir);
-        }
         Ok(info)
     })
     .await
@@ -45,13 +41,9 @@ pub async fn doc_open_untitled(host: &Host, window: &str, name: Option<String>) 
 /// (undo history and version are kept; the language is re-detected).
 #[command(trust = always)]
 pub async fn doc_save_as(host: &Host, window: &str, doc: DocId, path: PathBuf) -> IdeResult<DocumentInfo> {
-    // LightEdit windows start watching the saved file's folder.
     let project = host.project(window)?;
     host.blocking(move || {
         let info = project.documents.save_as(doc, &path)?;
-        if let Some(dir) = path.parent().filter(|_| project.light) {
-            project.watch_light_dir(dir);
-        }
         Ok(info)
     })
     .await
@@ -63,9 +55,6 @@ pub async fn doc_copy_as(host: &Host, window: &str, doc: DocId, path: PathBuf) -
     let project = host.project(window)?;
     host.blocking(move || {
         let copied = project.documents.copy_as(doc, &path)?;
-        if let Some(dir) = path.parent().filter(|_| project.light) {
-            project.watch_light_dir(dir);
-        }
         Ok(copied)
     })
     .await
@@ -99,7 +88,7 @@ pub async fn doc_save(host: &Host, window: &str, doc: DocId) -> IdeResult<()> {
         Ok(())
     })
     .await?;
-    host.debugger.refresh_source_mirrors(host.owner_window(window)).await
+    Ok(())
 }
 
 /// Load Changes from Disk: discards the buffer's unsaved changes and reads its file again.
@@ -121,9 +110,6 @@ pub async fn doc_autosave(host: &Host, window: &str, doc: DocId) -> IdeResult<bo
             Ok(saved)
         })
         .await?;
-    if saved {
-        host.debugger.refresh_source_mirrors(host.owner_window(window)).await?;
-    }
     Ok(saved)
 }
 
@@ -136,7 +122,7 @@ pub async fn doc_save_all(host: &Host, window: &str) -> IdeResult<()> {
         saved
     })
     .await?;
-    host.debugger.refresh_source_mirrors(host.owner_window(window)).await
+    Ok(())
 }
 
 #[command(trust = always)]

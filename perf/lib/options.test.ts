@@ -28,7 +28,7 @@ describe("benchmark CLI validation", () => {
     expect(result.stdout).not.toContain("Building");
   });
 
-  it.each(["typing,__unknown__", "", "typing,"])("rejects invalid selection %j", (selection) => {
+  it.each(["gitLog,__unknown__", "", "gitLog,"])("rejects invalid selection %j", (selection) => {
     const result = spawnSync(process.execPath, ["perf/run.ts", "--no-build", "--only", selection], {
       cwd: root,
       encoding: "utf8",

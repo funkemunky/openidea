@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("a module evaluation failure replaces the splash with copyable details", async ({ page }) => {
-  await page.route("**/src/main.tsx", (route) =>
+  await page.route("**/src/main.tsx*", (route) =>
     route.fulfill({ contentType: "text/javascript", body: 'throw new Error("Simulated startup failure");' }),
   );
   await page.goto("/");
@@ -14,7 +14,7 @@ test("a module evaluation failure replaces the splash with copyable details", as
 
 test("an unresolved module gets a startup timeout", async ({ page }) => {
   await page.clock.install();
-  await page.route("**/src/main.tsx", (route) =>
+  await page.route("**/src/main.tsx*", (route) =>
     route.fulfill({ contentType: "text/javascript", body: "await new Promise(() => {});" }),
   );
   await page.goto("/", { waitUntil: "commit" });
@@ -32,7 +32,7 @@ test("a rejected boot shows Chinese diagnostics without application modules", as
     await context.route("https://github.com/**", (route) =>
       route.fulfill({ contentType: "text/html", body: "Issue report destination" }),
     );
-    await page.route("**/src/main.tsx", (route) =>
+    await page.route("**/src/main.tsx*", (route) =>
       route.fulfill({ contentType: "text/javascript", body: 'await Promise.reject(new Error("Boot rejected"));' }),
     );
     await page.goto("/");
@@ -69,12 +69,12 @@ test("a slow module load succeeds before the deadline and cancels the startup ti
   });
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
-  await page.route("**/src/main.tsx", async (route) => {
+  await page.route("**/src/main.tsx*", async (route) => {
     const response = await route.fetch();
     await gate;
     await route.fulfill({ response });
   });
-  const moduleRequest = page.waitForRequest("**/src/main.tsx");
+  const moduleRequest = page.waitForRequest("**/src/main.tsx*");
   await page.goto("/", { waitUntil: "commit" });
   await moduleRequest;
   await page.locator("#splash").waitFor({ state: "attached" });

@@ -16,7 +16,6 @@ mod single_instance;
 #[cfg(windows)]
 pub use single_instance::allow_external_launches;
 
-use crate::remote_dev::RemoteTarget;
 use crate::state::AppState;
 use crate::theme_frame::builtin_frame;
 use ide_core::settings::AppearanceSettings;
@@ -44,14 +43,8 @@ const DIFF_SIZE: (f64, f64) = (1100.0, 720.0);
 const DIFF_MIN_SIZE: (f64, f64) = (640.0, 360.0);
 const EDITOR_SIZE: (f64, f64) = (1100.0, 720.0);
 const EDITOR_MIN_SIZE: (f64, f64) = (640.0, 360.0);
-const DEPLOYMENT_SIZE: (f64, f64) = (1400.0, 900.0);
-const DEPLOYMENT_MIN_SIZE: (f64, f64) = (800.0, 500.0);
-const NEW_PROJECT_SIZE: (f64, f64) = (860.0, 620.0);
-const NEW_PROJECT_MIN_SIZE: (f64, f64) = (720.0, 480.0);
 const CLONE_SIZE: (f64, f64) = (920.0, 620.0);
 const CLONE_MIN_SIZE: (f64, f64) = (640.0, 420.0);
-const CONNECT_SIZE: (f64, f64) = (600.0, 460.0);
-const CONNECT_MIN_SIZE: (f64, f64) = (520.0, 380.0);
 
 /// What a freshly opened window should do once its frontend is up.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -62,8 +55,6 @@ pub struct Launch {
     /// Files to open in the editor: in `project` once it is open, else in this
     /// window's project or (without one) in LightEdit.
     pub files: Vec<ide_core::IpcPath>,
-    /// Remote project to open (Remote Development).
-    pub remote: Option<RemoteLaunch>,
     /// Settings windows: the page to show.
     pub settings_page: Option<String>,
     /// Settings windows: edit the global layer only ("Settings for New Projects").
@@ -83,9 +74,6 @@ pub struct Launch {
     /// Files requested after the pending diff take focus after it opens.
     #[serde(default)]
     pub diff_before_files: bool,
-    /// Deployment windows: the server and local selection to compare.
-    #[serde(default)]
-    pub deployment: Option<DeploymentLaunch>,
     /// Editor windows: the file to show (Open in New Window → lightweight aux editor).
     #[serde(default)]
     pub editor: Option<Box<EditorLaunch>>,
@@ -112,14 +100,6 @@ pub struct EditorLaunch {
     pub end_line: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_column: Option<u32>,
-}
-
-/// Local files to compare with a deployment server (Sync with Deployed).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-pub struct DeploymentLaunch {
-    /// Deployment server id.
-    pub server: String,
-    pub paths: Vec<ide_core::IpcPath>,
 }
 
 /// A Git revision and how the comparison window names it.
@@ -238,82 +218,28 @@ impl Launch {
     }
 }
 
-/// A project folder on an SSH host, in a WSL distribution or in a dev container.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteLaunch {
-    pub target: RemoteTarget,
-    pub path: String,
-}
-
-/// The remote launch for a folder of the `\\wsl.localhost\<distro>` share, if it is one.
-pub fn wsl_launch(path: &Path) -> Option<RemoteLaunch> {
-    let w = ide_core::wsl::parse(path)?;
-    Some(RemoteLaunch { target: RemoteTarget::Wsl { distro: w.distro }, path: w.path })
-}
-
-/// A saved project path that is a remote location: `ssh://`, `wsl://`, `devcontainer://`,
-/// or a `\\wsl.localhost` share remembered before those locations existed.
-pub(crate) fn saved_remote(path: &Path) -> Option<RemoteLaunch> {
-    if let Some(text) = path.to_str()
-        && let Some((target, root)) = crate::remote_dev::parse_remote_location(text)
-    {
-        return Some(RemoteLaunch { target, path: root });
-    }
-    wsl_launch(path)
-}
-
 /// What reopening `path` should launch. A remote location is recognised before any stat,
 /// so a WSL share that is down still comes back as a remote project.
 pub(crate) fn saved_project_launch(path: &Path) -> Option<Launch> {
-    if let Some(remote) = saved_remote(path) {
-        return Some(Launch { remote: Some(remote), ..Default::default() });
-    }
     path.is_dir().then(|| Launch { project: Some(path.to_path_buf().into()), ..Default::default() })
 }
 
-/// The same project, including a WSL share and the `wsl://` location of that folder.
 pub(crate) fn same_saved_project(a: &Path, b: &Path) -> bool {
-    if a == b {
-        return true;
-    }
-    match (saved_remote(a), saved_remote(b)) {
-        (Some(left), Some(right)) => {
-            left.target == right.target && left.path.trim_end_matches('/') == right.path.trim_end_matches('/')
-        }
-        _ => false,
-    }
+    a == b
 }
 
 /// The project `label` has open: a remote location (`wsl://` and the rest), else its local root.
 pub(crate) fn window_project_path(app: &AppHandle, label: &str) -> Option<PathBuf> {
     let state = app.try_state::<AppState>()?;
-    if let Some(c) = state.remote_dev.get(label) {
-        return Some(PathBuf::from(crate::remote_dev::remote_location(&c.target, &c.root)));
-    }
     state.project(label).ok().filter(|p| !p.light).map(|p| p.root.clone())
 }
 
 /// Reopens a project saved at quit. Remote locations become a remote launch; a missing
 /// local folder is skipped. An already connected window is focused instead of duplicated.
 pub(crate) fn reopen_saved_window(app: &AppHandle, path: &Path) -> IdeResult<Option<WebviewWindow>> {
-    let Some(launch) = saved_project_launch(path) else {
+    let Some(_) = saved_project_launch(path) else {
         return Ok(None);
     };
-    if let Some(remote) = launch.remote.clone() {
-        let open = app.try_state::<AppState>().and_then(|s| s.remote_dev.window_of(&remote.target, &remote.path));
-        if let Some(w) = open.and_then(|label| app.get_webview_window(&label)) {
-            return Ok(Some(w));
-        }
-        let title = remote
-            .path
-            .trim_end_matches('/')
-            .rsplit('/')
-            .next()
-            .filter(|n| !n.is_empty() && *n != "~")
-            .map(str::to_owned);
-        return Ok(Some(create_window_for(app, title, launch, TabPlacement::Restore)?));
-    }
     if let Some(w) = find_project_window(app, path) {
         return Ok(Some(w));
     }
@@ -556,7 +482,7 @@ impl WindowsState {
     /// Whether the window `label` is created to open a project (local or remote).
     #[cfg(target_os = "macos")]
     pub fn opens_project(&self, label: &str) -> bool {
-        self.pending(label).is_some_and(|l| l.project.is_some() || l.remote.is_some())
+        self.pending(label).is_some_and(|l| l.project.is_some())
     }
 
     pub fn take_launch(&self, label: &str) -> Option<Launch> {
@@ -568,7 +494,7 @@ impl WindowsState {
             return Some(launch.clone());
         }
         let launch = launches.remove(label)?;
-        if launch.project.is_some() || launch.remote.is_some() || !launch.files.is_empty() || launch.diff.is_some() {
+        if launch.project.is_some() || !launch.files.is_empty() || launch.diff.is_some() {
             self.opening.lock().insert(label.to_owned(), launch.clone());
         }
         Some(launch)
@@ -658,25 +584,13 @@ pub enum AuxKind {
     Comparison,
     Diff,
     Editor,
-    Deployment,
     ToolWindow,
-    NewProject,
     Clone,
-    Connect,
 }
 
 impl AuxKind {
-    const ALL: [AuxKind; 9] = [
-        AuxKind::Settings,
-        AuxKind::Comparison,
-        AuxKind::Diff,
-        AuxKind::Editor,
-        AuxKind::Deployment,
-        AuxKind::ToolWindow,
-        AuxKind::NewProject,
-        AuxKind::Clone,
-        AuxKind::Connect,
-    ];
+    const ALL: [AuxKind; 6] =
+        [AuxKind::Settings, AuxKind::Comparison, AuxKind::Diff, AuxKind::Editor, AuxKind::ToolWindow, AuxKind::Clone];
 
     /// Label prefix, and the key of the one remembered geometry shared by every window of the kind.
     pub fn name(self) -> &'static str {
@@ -685,11 +599,8 @@ impl AuxKind {
             AuxKind::Comparison => "comparison",
             AuxKind::Diff => "diff",
             AuxKind::Editor => "editor",
-            AuxKind::Deployment => "deployment",
             AuxKind::ToolWindow => "toolwindow",
-            AuxKind::NewProject => "new-project",
             AuxKind::Clone => "clone",
-            AuxKind::Connect => "connect",
         }
     }
 
@@ -717,7 +628,7 @@ impl AuxKind {
     /// A dialog in its own window (Settings, New Project, Get from VCS, Remote Development):
     /// works without the parent's project or documents, and leaves the menu to the parent.
     fn dialog(self) -> bool {
-        matches!(self, AuxKind::Settings | AuxKind::NewProject | AuxKind::Clone | AuxKind::Connect)
+        matches!(self, AuxKind::Settings | AuxKind::Clone)
     }
 
     pub fn min_size(self) -> (f64, f64) {
@@ -726,11 +637,8 @@ impl AuxKind {
             AuxKind::Comparison => COMPARISON_MIN_SIZE,
             AuxKind::Diff => DIFF_MIN_SIZE,
             AuxKind::Editor => EDITOR_MIN_SIZE,
-            AuxKind::Deployment => DEPLOYMENT_MIN_SIZE,
             AuxKind::ToolWindow => (200.0, 120.0),
-            AuxKind::NewProject => NEW_PROJECT_MIN_SIZE,
             AuxKind::Clone => CLONE_MIN_SIZE,
-            AuxKind::Connect => CONNECT_MIN_SIZE,
         }
     }
 
@@ -740,11 +648,8 @@ impl AuxKind {
             AuxKind::Comparison => COMPARISON_SIZE,
             AuxKind::Diff => DIFF_SIZE,
             AuxKind::Editor => EDITOR_SIZE,
-            AuxKind::Deployment => DEPLOYMENT_SIZE,
             AuxKind::ToolWindow => (560.0, 420.0),
-            AuxKind::NewProject => NEW_PROJECT_SIZE,
             AuxKind::Clone => CLONE_SIZE,
-            AuxKind::Connect => CONNECT_SIZE,
         }
     }
 }
@@ -780,48 +685,20 @@ pub enum MenuDestination<'a> {
 
 /// Actions an auxiliary window always leaves to its project window, which stays where it is: they
 /// open their own window or change every window.
-const PARENT_ACTIONS: [&str; 6] = [
-    "app.quit",
-    "file.settings",
-    "file.projectStructure",
-    "file.newProjectsSettings",
-    "view.toggleTheme",
-    "file.togglePowerSave",
-];
+const PARENT_ACTIONS: [&str; 2] = ["app.quit", "file.settings"];
 
-/// Application actions no auxiliary window's page registers. Chosen there they run in the project
-/// window, brought to the front to show what they open (About, a file chooser, a popup).
-const APP_ACTIONS: [&str; 30] = [
+/// Application actions forwarded from an auxiliary window to its project window.
+const APP_ACTIONS: [&str; 10] = [
     "app.about",
-    "app.checkForUpdates",
-    "app.installCli",
-    "app.uninstallCli",
-    "file.newProject",
-    "file.newUntitled",
     "file.openProject",
-    "file.openFile",
     "file.openInNewWindow",
     crate::menu::OPEN_RECENT_ACTION,
-    "file.renameProject",
-    "file.exportSettings",
-    "file.importSettings",
-    "file.importJetBrainsSettings",
-    "file.importJetBrainsRecentProjects",
-    "file.syncSettings",
-    "file.invalidateCaches",
     "help.keymapReference",
     "help.showLog",
-    "project.attach",
     "vcs.clone",
-    "vcs.cloneProject",
-    "view.quickSwitchScheme",
-    "view.notifications",
     "welcome.recentProjects",
     "window.new",
     "window.mergeAllWindows",
-    "workspace.create",
-    "workspace.manage",
-    "workspace.open",
 ];
 
 /// Where menu item `action` runs while window `label` is focused. As in IDEA, the menu stays usable
@@ -835,7 +712,12 @@ pub fn menu_destination<'a>(label: &'a str, action: &str) -> MenuDestination<'a>
         Some(_) if action == "window.toggleFullScreen" => MenuDestination::Own,
         Some(_) if action == "window.next" => MenuDestination::CycleWindows { forward: true },
         Some(_) if action == "window.previous" => MenuDestination::CycleWindows { forward: false },
-        Some((kind, parent)) if kind.runs_menu_in_parent() || APP_ACTIONS.contains(&action) => {
+        Some((kind, parent))
+            if kind.runs_menu_in_parent()
+                || APP_ACTIONS.contains(&action)
+                || (action.starts_with("vcs.") && !action.starts_with("vcs.diff."))
+                || action.starts_with("github.") =>
+        {
             MenuDestination::Parent { label: parent, raise: true }
         }
         Some(_) if action == "editor.closeTab" => MenuDestination::Close,
@@ -999,58 +881,34 @@ pub fn cli_path(args: &[String], cwd: &Path) -> Option<PathBuf> {
     cli::parse(args, cwd).ok().and_then(|r| r.path.or(r.file))
 }
 
-/// A positional folder plus `--file` opens that file in its project. Without a folder,
-/// ordinary files retain LightEdit behavior; an existing project window can claim them.
+/// Opens a repository folder or an explicit two- or three-file diff.
 pub fn cli_launch(args: &[String], cwd: &Path) -> IdeResult<Option<Launch>> {
+    if args.iter().skip(1).any(|arg| matches!(arg.split('=').next(), Some("--file" | "--line" | "--column"))) {
+        return Err(IdeError::invalid(
+            "Opening individual files or line positions is not supported; open a repository folder or use diff",
+        ));
+    }
     if let Some(paths) = cli::diff_paths(args, cwd) {
-        return Ok(match paths.as_slice() {
-            [left, right, rest @ ..] => Some(Launch {
+        return match paths.as_slice() {
+            [left, right] | [left, right, _] => Ok(Some(Launch {
                 diff: Some(Box::new(DiffFilesLaunch {
                     left: left.clone().into(),
                     right: right.clone().into(),
-                    base: rest.first().cloned().map(Into::into),
+                    base: paths.get(2).cloned().map(Into::into),
                 })),
                 ..Default::default()
-            }),
-            [one] => {
-                let mut file_args = args.to_vec();
-                file_args.remove(1);
-                let position = cli::parse(&file_args, cwd).map_err(IdeError::invalid)?.position;
-                Some(position_launch(path_launch(one.clone()), position))
-            }
-            [] => None,
-        });
+            })),
+            _ => Err(IdeError::invalid("diff needs two or three files")),
+        };
     }
     let request = cli::parse(args, cwd).map_err(IdeError::invalid)?;
-    let canonical = |path: &Path| {
-        dunce::canonicalize(path).map_err(|e| IdeError::invalid(format!("Cannot open {}: {e}", path.display())))
-    };
-    let launch = if let Some(file) = request.file {
-        let file = canonical(&file)?;
-        if !file.is_file() {
-            return Err(IdeError::invalid("--file must name an existing file"));
-        }
-        let project = request.path.map(|p| canonical(&p)).transpose()?;
-        if project.as_ref().is_some_and(|p| !p.is_dir()) {
-            return Err(IdeError::invalid("The positional path before --file must be a project folder"));
-        }
-        if project.as_ref().is_some_and(|p| wsl_launch(p).is_some()) {
-            return Err(IdeError::invalid("External file locations require a local project folder"));
-        }
-        path_launch_of(project, vec![file])
-    } else if let Some(path) = request.path {
-        path_launch(canonical(&path)?)
-    } else {
-        return Ok(None);
-    };
-    Ok(Some(position_launch(launch, request.position)))
-}
-
-fn position_launch(mut launch: Launch, position: Option<(u32, u32)>) -> Launch {
-    if let (Some((line, column)), Some(file)) = (position, launch.files.first()) {
-        launch.positions.push(FilePosition { path: file.clone(), line, column });
+    let Some(path) = request.path else { return Ok(None) };
+    let path =
+        dunce::canonicalize(&path).map_err(|e| IdeError::invalid(format!("Cannot open {}: {e}", path.display())))?;
+    if !path.is_dir() {
+        return Err(IdeError::invalid("Open a repository folder; use diff to compare files"));
     }
-    launch
+    Ok(Some(path_launch_of(Some(path), vec![])))
 }
 
 /// CLI failures also need to be visible before the webview has subscribed to notifications.
@@ -1213,7 +1071,7 @@ fn os_prefers_dark() -> bool {
     false
 }
 
-/// A `#rgb` / `#rrggbb` / `#rrggbbaa` colour sent by the UI (Tauri's own parser).
+/// A `#rgb` / `#rrggbb` / `#rrggbbaa` colour sent by the UI.
 fn hex_color(hex: &str) -> Option<Color> {
     serde_json::from_value(serde_json::Value::String(hex.to_owned())).ok()
 }
@@ -1227,15 +1085,8 @@ fn build_project_window(app: &AppHandle, mut config: WindowConfig) -> IdeResult<
         config.visible = false;
     }
     let state = app.try_state::<AppState>();
-    if let Some(state) = &state {
-        state.plugins.reopen_client(&config.label);
-    }
     let appearance = state.as_ref().map(|s| s.global_settings.effective().appearance);
-    // A plugin theme replaces the built-in one in either OS mode; the UI records its resolved frame.
-    let plugin_frame = state.as_ref().and_then(|s| s.plugins.startup_frame()).and_then(|c| hex_color(&c));
-    if let Some(color) = plugin_frame {
-        config.background_color = Some(color);
-    } else if let Some(a) = &appearance {
+    if let Some(a) = &appearance {
         config.background_color = Some(frame_color(a, os_prefers_dark()));
     }
     #[cfg(target_os = "linux")]
@@ -1271,7 +1122,7 @@ fn build_project_window(app: &AppHandle, mut config: WindowConfig) -> IdeResult<
     #[cfg(target_os = "macos")]
     align_titlebar(app, &window, app.try_state::<WindowsState>().is_some_and(|w| w.opens_project(window.label())));
     // "Sync with OS" needs the OS mode, known once the window exists.
-    if let Some(a) = appearance.filter(|a| plugin_frame.is_none() && (a.sync_with_os || a.theme == "system"))
+    if let Some(a) = appearance.filter(|a| a.sync_with_os || a.theme == "system")
         && window.theme().is_ok_and(|t| t == Theme::Dark)
     {
         let _ = window.set_background_color(Some(frame_color(&a, true)));
@@ -1389,7 +1240,7 @@ fn create_window_for(
     placement: TabPlacement<'_>,
 ) -> IdeResult<WebviewWindow> {
     let explicit_anchor = matches!(placement, TabPlacement::Anchor(_));
-    let opens_project = launch.project.is_some() || launch.remote.is_some();
+    let opens_project = launch.project.is_some();
     let tab_target = match placement {
         TabPlacement::Restore | TabPlacement::Standalone => None,
         TabPlacement::Anchor(label) => app.get_webview_window(label),
@@ -1520,9 +1371,6 @@ pub fn open_project_window(
     tab_anchor: Option<&str>,
 ) -> IdeResult<OpenOutcome> {
     // Before touching the share: a stat on `\\wsl.localhost` is what makes it slow.
-    if let Some(remote) = wsl_launch(path) {
-        return open_remote_window(app, &remote.target, &remote.path, new_window, tab_anchor);
-    }
     let root = dunce::canonicalize(path).map_err(|e| IdeError::not_found(format!("{}: {e}", path.display())))?;
     tracing::info!("open_project_window {} new_window={new_window} tab_anchor={tab_anchor:?}", root.display());
     if let Some(w) = find_project_window(app, &root) {
@@ -1564,52 +1412,6 @@ pub fn open_file_in_new_window(app: &AppHandle, project: Option<PathBuf>, file: 
     Ok(OpenOutcome::Opened { label: window.label().to_owned() })
 }
 
-/// Loose local `files` asked for by window `caller` (File | Open File, a drop on the Welcome
-/// screen), routed by [`plan_open`]; returns the files `caller` opens itself.
-pub fn open_files_window(app: &AppHandle, caller: &str, files: Vec<PathBuf>) -> Vec<ide_core::IpcPath> {
-    let files = files.into_iter().map(|f| dunce::canonicalize(&f).unwrap_or(f)).collect();
-    let (steps, here) = plan_open_files(caller, files, &window_holds(app, Some(caller)));
-    run_open(app, steps);
-    here.into_iter().map(Into::into).collect()
-}
-
-/// [`open_project_window`] for folder `path` of `target` (Remote Development).
-pub fn open_remote_window(
-    app: &AppHandle,
-    target: &RemoteTarget,
-    path: &str,
-    new_window: bool,
-    tab_anchor: Option<&str>,
-) -> IdeResult<OpenOutcome> {
-    tracing::info!("open_remote_window {target:?}:{path} new_window={new_window} tab_anchor={tab_anchor:?}");
-    let windows = app.webview_windows();
-    let open = app.try_state::<AppState>().and_then(|s| s.remote_dev.window_of(target, path));
-    if let Some(w) = open.and_then(|label| windows.get(&label)) {
-        let anchor = tab_anchor.map(str::to_owned).or_else(|| {
-            crate::window_groups::open_in_tab_enabled(app)
-                .then(|| crate::window_groups::merge_anchor(app, Some(w.label())).map(|a| a.label().to_owned()))
-                .flatten()
-        });
-        if let Some(anchor) = anchor
-            && w.label() != anchor
-            && !crate::window_groups::in_same_group(app, &anchor, w.label())
-        {
-            crate::window_groups::join(app, &anchor, w.label())?;
-        } else {
-            focus(w);
-        }
-        return Ok(OpenOutcome::Focused { label: w.label().to_owned() });
-    }
-    if !new_window {
-        return Ok(OpenOutcome::Current);
-    }
-    let title = path.trim_end_matches('/').rsplit('/').next().filter(|n| !n.is_empty() && *n != "~").map(str::to_owned);
-    let remote = RemoteLaunch { target: target.clone(), path: path.to_owned() };
-    let placement = tab_anchor.map_or(TabPlacement::Auto, TabPlacement::Anchor);
-    let window = create_window_for(app, title, Launch { remote: Some(remote), ..Default::default() }, placement)?;
-    Ok(OpenOutcome::Opened { label: window.label().to_owned() })
-}
-
 /// What a window holds, for routing paths opened from outside (command line, Finder).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Holds {
@@ -1617,31 +1419,9 @@ pub enum Holds {
     Nothing,
     LightEdit,
     Project(PathBuf),
-    /// A project inside a WSL distribution (`path` is the Linux path).
-    Wsl {
-        distro: String,
-        path: String,
-    },
-    /// An SSH or dev container remote project.
+    /// An occupied window used by routing tests.
+    #[cfg(test)]
     Other,
-}
-
-impl Holds {
-    fn of_remote(remote: &RemoteLaunch) -> Self {
-        match &remote.target {
-            RemoteTarget::Wsl { distro } => Holds::Wsl { distro: distro.clone(), path: remote.path.clone() },
-            RemoteTarget::Ssh { .. } | RemoteTarget::DevContainer { .. } => Holds::Other,
-        }
-    }
-
-    fn is_wsl_folder(&self, remote: &RemoteLaunch) -> bool {
-        match (self, &remote.target) {
-            (Holds::Wsl { distro, path }, RemoteTarget::Wsl { distro: d }) => {
-                distro.eq_ignore_ascii_case(d) && path.trim_end_matches('/') == remote.path.trim_end_matches('/')
-            }
-            _ => false,
-        }
-    }
 }
 
 /// What window `label` holds: its open project, else what its pending launch is about to open.
@@ -1650,16 +1430,12 @@ fn holds(app: &AppHandle, label: &str) -> Holds {
     if let Some(project) = state.as_ref().and_then(|s| s.project(label).ok()) {
         return if project.light { Holds::LightEdit } else { Holds::Project(project.root.clone()) };
     }
-    if let Some(c) = state.as_ref().and_then(|s| s.remote_dev.get(label)) {
-        return Holds::of_remote(&RemoteLaunch { target: c.target.clone(), path: c.root.clone() });
-    }
     pending_holds(app.state::<WindowsState>().pending(label).as_ref())
 }
 
 fn pending_holds(launch: Option<&Launch>) -> Holds {
     match launch {
         Some(Launch { project: Some(root), .. }) => Holds::Project(root.to_path_buf()),
-        Some(Launch { remote: Some(remote), .. }) => Holds::of_remote(remote),
         Some(l) if !l.files.is_empty() || l.diff.is_some() => Holds::LightEdit,
         _ => Holds::Nothing,
     }
@@ -1676,8 +1452,6 @@ pub enum OpenStep {
     Launch(String, Box<Launch>),
     /// A new window opens the project folder or (without one) the files in LightEdit.
     New(Option<PathBuf>, Vec<PathBuf>),
-    /// A new window connects to a WSL distribution.
-    NewRemote(RemoteLaunch),
 }
 
 /// Where a file inside a project goes: a window with it open, or the step opening it.
@@ -1710,19 +1484,6 @@ pub fn plan_open(paths: Vec<(PathBuf, bool)>, windows: &[(String, Holds)]) -> Ve
         })
         .collect();
     for dir in dirs {
-        // A folder of a WSL distro opens as a WSL project, not as a network folder.
-        if let Some(remote) = wsl_launch(&dir) {
-            steps.push(match windows.iter().find(|(_, h)| h.is_wsl_folder(&remote)) {
-                Some((label, _)) => OpenStep::Focus(label.clone()),
-                None => match free.next() {
-                    Some(label) => {
-                        OpenStep::Launch(label, Box::new(Launch { remote: Some(remote), ..Default::default() }))
-                    }
-                    None => OpenStep::NewRemote(remote),
-                },
-            });
-            continue;
-        }
         if let Some((label, _)) = windows.iter().find(|(_, h)| matches!(h, Holds::Project(root) if *root == dir)) {
             steps.push(OpenStep::Focus(label.clone()));
             continue;
@@ -1746,7 +1507,7 @@ pub fn plan_open(paths: Vec<(PathBuf, bool)>, windows: &[(String, Holds)]) -> Ve
             Some(ProjectTarget::Step(i)) => match &mut steps[*i] {
                 OpenStep::Launch(_, launch) => launch.files.push(file.into()),
                 OpenStep::New(_, list) => list.push(file),
-                OpenStep::Focus(_) | OpenStep::Files(..) | OpenStep::NewRemote(_) => {
+                OpenStep::Focus(_) | OpenStep::Files(..) => {
                     unreachable!("folders opened by the plan launch or open")
                 }
             },
@@ -1783,35 +1544,15 @@ fn path_launch_of(project: Option<PathBuf>, files: Vec<PathBuf>) -> Launch {
     }
 }
 
-/// [`plan_open`] for loose `files` asked for by window `caller` (listed first in `windows`):
-/// no other free window takes them. Returns the steps for other windows and the files
-/// `caller` opens itself (in its LightEdit session, or turning into one).
-pub fn plan_open_files(
-    caller: &str,
-    files: Vec<PathBuf>,
-    windows: &[(String, Holds)],
-) -> (Vec<OpenStep>, Vec<PathBuf>) {
-    let windows: Vec<_> = windows.iter().filter(|(l, h)| l == caller || *h != Holds::Nothing).cloned().collect();
-    let mut here = Vec::new();
-    let mut steps = Vec::new();
-    for step in plan_open(files.into_iter().map(|f| (f, false)).collect(), &windows) {
-        match step {
-            OpenStep::Files(label, files) if label == caller => here.extend(files),
-            OpenStep::Launch(label, launch) if label == caller => here.extend(launch.files.into_iter().map(|f| f.0)),
-            step => steps.push(step),
-        }
-    }
-    (steps, here)
-}
-
-/// Canonical existing `paths` with whether each is a folder; the others are logged and dropped.
+/// Canonical existing repository folders; files and missing paths are not opened.
 fn resolve(paths: Vec<PathBuf>) -> Vec<(PathBuf, bool)> {
     paths
         .into_iter()
         .filter_map(|path| match dunce::canonicalize(&path) {
+            Ok(p) if p.is_dir() => Some((p, true)),
             Ok(p) => {
-                let is_dir = p.is_dir();
-                Some((p, is_dir))
+                tracing::warn!("cannot open file {}: choose a repository folder", p.display());
+                None
             }
             Err(e) => {
                 tracing::warn!("cannot open {}: {e}", path.display());
@@ -1844,63 +1585,6 @@ fn open_paths_at(app: &AppHandle, paths: Vec<PathBuf>, positions: &[FilePosition
     {
         tracing::warn!("cannot open window: {}", error.message);
     }
-}
-
-/// Local project roots currently open in desktop windows, focused window first.
-pub(crate) fn open_project_roots(app: &AppHandle) -> Vec<PathBuf> {
-    let preferred = target_window(app).map(|w| w.label().to_owned());
-    let mut roots = Vec::new();
-    for (_, held) in window_holds(app, preferred.as_deref()) {
-        if let Holds::Project(root) = held
-            && !roots.contains(&root)
-        {
-            roots.push(root);
-        }
-    }
-    roots
-}
-
-/// Label of the open window holding `project_root`, preferring the focused window.
-pub(crate) fn project_window_label(app: &AppHandle, project_root: &Path) -> Option<String> {
-    let preferred = target_window(app).map(|w| w.label().to_owned());
-    window_holds(app, preferred.as_deref()).into_iter().find_map(|(label, held)| match held {
-        Holds::Project(root) if root == project_root => Some(label),
-        _ => None,
-    })
-}
-
-/// Brings the window `label` to the foreground (runs on the main thread).
-pub(crate) fn focus_window(app: &AppHandle, label: &str) {
-    let handle = app.clone();
-    let label = label.to_owned();
-    let _ = app.run_on_main_thread(move || {
-        if let Some(w) = handle.get_webview_window(&label) {
-            focus(&w);
-        }
-    });
-}
-
-/// Focuses the window holding `project_root` and opens `file` at 1-based `line` / `column`.
-pub(crate) fn open_file_in_project_window(
-    app: &AppHandle,
-    project_root: &Path,
-    file: PathBuf,
-    line: Option<u32>,
-    column: Option<u32>,
-) -> IdeResult<()> {
-    let label = project_window_label(app, project_root)
-        .ok_or_else(|| ide_core::IdeError::not_found("Project window is no longer open"))?;
-    let positions = line.map(|l| FilePosition {
-        path: ide_core::IpcPath::from(file.clone()),
-        line: l.saturating_sub(1),
-        column: column.unwrap_or(1).saturating_sub(1),
-    });
-    let slice = positions.as_slice();
-    match app.get_webview_window(&label) {
-        Some(w) => send_files_at(app, &w, vec![file], slice),
-        None => app.state::<WindowsState>().add_files_at(&label, vec![file], slice),
-    }
-    Ok(())
 }
 
 /// What each window holds, `preferred` first.
@@ -1959,11 +1643,6 @@ pub(crate) fn run_open_at(
                 launch.add_positions(positions);
                 open_launch_window(app, title, launch, wait_for_window)?;
             }
-            OpenStep::NewRemote(remote) => {
-                let title = remote.path.trim_end_matches('/').rsplit('/').next().map(str::to_owned);
-                let launch = Launch { remote: Some(remote), ..Default::default() };
-                open_launch_window(app, title, launch, wait_for_window)?;
-            }
         }
     }
     Ok(())
@@ -1973,24 +1652,6 @@ pub(crate) fn run_open_at(
 #[cfg(target_os = "macos")]
 pub fn opened_paths(urls: &[tauri::Url]) -> Vec<PathBuf> {
     urls.iter().filter_map(|u| u.to_file_path().ok()).collect()
-}
-
-/// What a window opens for a command-line path: a folder as its project, a file in LightEdit.
-pub fn path_launch(path: PathBuf) -> Launch {
-    let is_dir = path.is_dir();
-    launch_for(path, is_dir)
-}
-
-/// [`path_launch`] once the path is known to be a folder or not: only a WSL *folder* is a
-/// remote project, a file of the share stays a LightEdit file.
-fn launch_for(path: PathBuf, is_dir: bool) -> Launch {
-    if !is_dir {
-        Launch { files: vec![path.into()], ..Default::default() }
-    } else if let Some(remote) = wsl_launch(&path) {
-        Launch { remote: Some(remote), ..Default::default() }
-    } else {
-        Launch { project: Some(path.into()), ..Default::default() }
-    }
 }
 
 /// Route a second instance's launch request through the running app.
@@ -2107,35 +1768,9 @@ fn open_diff_files_at(app: &AppHandle, diff: DiffFilesLaunch, wait_for_window: b
     }
 }
 
-/// An explicit project owns the requested files, including sources outside its root.
+/// Route an explicit project to its window; file editing is not a launch mode.
 fn plan_cli_launch(launch: Launch, windows: &[(String, Holds)]) -> Vec<OpenStep> {
-    let files: Vec<_> = launch.files.into_iter().map(|f| f.0).collect();
-    let Some(project) = launch.project else {
-        if let Some(remote) = launch.remote {
-            return vec![match windows.iter().find(|(_, h)| h.is_wsl_folder(&remote)) {
-                Some((label, _)) => OpenStep::Focus(label.clone()),
-                None => match windows.iter().find(|(_, h)| *h == Holds::Nothing) {
-                    Some((label, _)) => {
-                        OpenStep::Launch(label.clone(), Box::new(Launch { remote: Some(remote), ..Default::default() }))
-                    }
-                    None => OpenStep::NewRemote(remote),
-                },
-            }];
-        }
-        return plan_open(files.into_iter().map(|f| (f, false)).collect(), windows);
-    };
-    plan_open(vec![(project.0, true)], windows)
-        .into_iter()
-        .map(|step| match step {
-            OpenStep::Focus(label) if !files.is_empty() => OpenStep::Files(label, files.clone()),
-            OpenStep::Launch(label, mut pending) => {
-                pending.files.extend(files.iter().cloned().map(Into::into));
-                OpenStep::Launch(label, pending)
-            }
-            OpenStep::New(root, _) => OpenStep::New(root, files.clone()),
-            step => step,
-        })
-        .collect()
+    launch.project.map_or_else(Vec::new, |project| plan_open(vec![(project.0, true)], windows))
 }
 
 /// Drain requests received while plugins and the first window were being initialized.
@@ -2218,7 +1853,7 @@ pub fn open_auxiliary_window(app: &AppHandle, caller: &WebviewWindow, aux: AuxWi
     let parent_label = auxiliary_parent(caller.label()).unwrap_or(caller.label()).to_owned();
     if aux.kind.needs_project() {
         let state = app.state::<AppState>();
-        if state.project(&parent_label).is_err() && state.remote_dev.get(&parent_label).is_none() {
+        if state.project(&parent_label).is_err() {
             return Err(IdeError::not_found("no project is open"));
         }
     }
@@ -2326,9 +1961,6 @@ pub fn open_auxiliary_window(app: &AppHandle, caller: &WebviewWindow, aux: AuxWi
 /// Effective appearance settings of project window `parent_label` (client layer on remote windows).
 fn effective_appearance(app: &AppHandle, parent_label: &str) -> Option<AppearanceSettings> {
     let state = app.try_state::<AppState>()?;
-    if state.remote_dev.get(parent_label).is_some() {
-        return Some(state.global_settings.effective().appearance);
-    }
     Some(match state.host.project(parent_label) {
         Ok(p) => p.settings.effective().appearance,
         Err(_) => state.global_settings.effective().appearance,
@@ -2336,10 +1968,6 @@ fn effective_appearance(app: &AppHandle, parent_label: &str) -> Option<Appearanc
 }
 
 fn default_aux_frame_color(app: &AppHandle, parent: &WebviewWindow, parent_label: &str) -> Option<Color> {
-    let state = app.try_state::<AppState>()?;
-    if let Some(color) = state.plugins.startup_frame().and_then(|c| hex_color(&c)) {
-        return Some(color);
-    }
     let appearance = effective_appearance(app, parent_label)?;
     let os_dark =
         (appearance.sync_with_os || appearance.theme == "system") && parent.theme().is_ok_and(|t| t == Theme::Dark);
@@ -2364,7 +1992,6 @@ fn menu_settings_launch<'a>(
     }
     let (page, new_projects) = match action {
         "file.settings" => (arg, false),
-        "file.newProjectsSettings" => (Some(arg.unwrap_or_else(|| "languages.java".into())), true),
         _ => return None,
     };
     Some((parent_label, page, new_projects))
@@ -2489,47 +2116,6 @@ pub fn open_editor_window(
     )
 }
 
-/// Opens (or focuses and hands over to) the project window's Sync with Deployed window: local
-/// files next to their copies on a deployment server, like IDEA's.
-pub fn open_deployment_window(
-    app: &AppHandle,
-    parent: &WebviewWindow,
-    server: String,
-    paths: Vec<PathBuf>,
-    background: Option<String>,
-) -> IdeResult<()> {
-    let paths = paths.into_iter().map(Into::into).collect();
-    open_auxiliary_window(
-        app,
-        parent,
-        AuxWindow {
-            kind: AuxKind::Deployment,
-            title: "Sync with Deployed",
-            size: AuxKind::Deployment.default_size(),
-            min_size: AuxKind::Deployment.min_size(),
-            launch: Launch { deployment: Some(DeploymentLaunch { server, paths }), ..Default::default() },
-            background,
-        },
-    )
-}
-
-/// Opens (or focuses) the New Project window of `parent`'s project window: a separate window
-/// centred over it, so the wizard can be moved and sized on its own.
-pub fn open_new_project_window(app: &AppHandle, parent: &WebviewWindow, background: Option<String>) -> IdeResult<()> {
-    open_auxiliary_window(
-        app,
-        parent,
-        AuxWindow {
-            kind: AuxKind::NewProject,
-            title: "New Project",
-            size: AuxKind::NewProject.default_size(),
-            min_size: AuxKind::NewProject.min_size(),
-            launch: Launch::default(),
-            background,
-        },
-    )
-}
-
 /// Opens (or focuses, filling in `url`) the Get from VCS window of `parent`'s project window.
 pub fn open_clone_window(
     app: &AppHandle,
@@ -2546,22 +2132,6 @@ pub fn open_clone_window(
             size: AuxKind::Clone.default_size(),
             min_size: AuxKind::Clone.min_size(),
             launch: Launch { clone_url: url.filter(|u| !u.trim().is_empty()), ..Default::default() },
-            background,
-        },
-    )
-}
-
-/// Opens (or focuses) the Remote Development window of `parent`'s project window.
-pub fn open_connect_window(app: &AppHandle, parent: &WebviewWindow, background: Option<String>) -> IdeResult<()> {
-    open_auxiliary_window(
-        app,
-        parent,
-        AuxWindow {
-            kind: AuxKind::Connect,
-            title: "Remote Development",
-            size: AuxKind::Connect.default_size(),
-            min_size: AuxKind::Connect.min_size(),
-            launch: Launch::default(),
             background,
         },
     )
@@ -3466,19 +3036,6 @@ mod tests {
     }
 
     #[test]
-    fn frame_colours_from_the_ui_parse_as_hex() {
-        for (hex, expected) in [
-            ("#eaeaeb", Color(0xea, 0xea, 0xeb, 0xff)),
-            ("#21252b", Color(0x21, 0x25, 0x2b, 0xff)),
-            ("#8040bfcc", Color(0x80, 0x40, 0xbf, 0xcc)),
-            ("#fff", Color(0xff, 0xff, 0xff, 0xff)),
-        ] {
-            assert_eq!(hex_color(hex), Some(expected), "{hex}");
-        }
-        assert_eq!(hex_color("hsl(220, 13%, 15%)"), None);
-    }
-
-    #[test]
     fn labels_sort_main_first_then_numerically() {
         assert_eq!(
             sorted_labels(["project-10", "project-2", "main", "x"]),
@@ -3528,19 +3085,15 @@ mod tests {
     #[test]
     fn menu_enablement_comes_from_the_destination_window() {
         let mut by_window = std::collections::HashMap::new();
-        by_window.insert("main".to_owned(), std::collections::HashSet::from(["workspace.manage".to_owned()]));
+        by_window.insert("main".to_owned(), std::collections::HashSet::from(["vcs.clone".to_owned()]));
         by_window.insert(
             "diff-main-1".to_owned(),
-            std::collections::HashSet::from([
-                "workspace.manage".to_owned(),
-                "app.about".to_owned(),
-                "window.next".to_owned(),
-            ]),
+            std::collections::HashSet::from(["vcs.clone".to_owned(), "app.about".to_owned(), "window.next".to_owned()]),
         );
-        assert!(effective_menu_disabled("diff-main-1", &by_window).contains("workspace.manage"));
-        by_window.get_mut("main").unwrap().remove("workspace.manage");
+        assert!(effective_menu_disabled("diff-main-1", &by_window).contains("vcs.clone"));
+        by_window.get_mut("main").unwrap().remove("vcs.clone");
         let effective = effective_menu_disabled("diff-main-1", &by_window);
-        assert!(!effective.contains("workspace.manage"));
+        assert!(!effective.contains("vcs.clone"));
         assert!(!effective.contains("window.next"));
     }
 
@@ -3597,18 +3150,10 @@ mod tests {
     }
 
     #[test]
-    fn cli_launch_keeps_diff_pairs_and_single_file_fallback() {
+    fn cli_launch_keeps_explicit_diff_pairs_and_triples() {
         let cwd = Path::new("/work");
-        for args in
-            [vec!["openidea", "diff", "a.txt", "b.txt"], vec!["openidea", "diff", "--line", "3", "a.txt", "b.txt"]]
-        {
-            let launch = cli_launch(&s(&args), cwd).unwrap().unwrap();
-            assert_eq!(
-                launch.diff,
-                Some(Box::new(DiffFilesLaunch { left: "/work/a.txt".into(), right: "/work/b.txt".into(), base: None }))
-            );
-            assert!(launch.files.is_empty());
-        }
+        let launch = cli_launch(&s(&["openidea", "diff", "a.txt", "b.txt"]), cwd).unwrap().unwrap();
+        assert!(launch.diff.is_some());
         let launch = cli_launch(&s(&["openidea", "diff", "/abs/my a.txt", "my b.txt"]), cwd).unwrap().unwrap();
         assert_eq!(
             launch.diff,
@@ -3627,11 +3172,8 @@ mod tests {
                 base: Some("/work/base.txt".into()),
             }))
         );
-        let launch = cli_launch(&s(&["openidea", "diff", "a.txt", "--line=3"]), cwd).unwrap().unwrap();
-        assert_eq!(launch.files, [ide_core::IpcPath::from("/work/a.txt")]);
-        assert_eq!(launch.positions, [FilePosition { path: "/work/a.txt".into(), line: 2, column: 0 }]);
-        assert!(launch.diff.is_none());
-        assert_eq!(cli_launch(&s(&["openidea", "diff"]), cwd).unwrap(), None);
+        assert!(cli_launch(&s(&["openidea", "diff", "a.txt", "--line=3"]), cwd).is_err());
+        assert!(cli_launch(&s(&["openidea", "diff"]), cwd).is_err());
         assert_eq!(cli_path(&s(&["openidea", "proj", "diff", "a.txt"]), cwd), Some(PathBuf::from("/work/proj")));
     }
 
@@ -3760,88 +3302,25 @@ mod tests {
     }
 
     #[test]
-    fn external_open_has_an_explicit_project_and_validates_paths() {
+    fn external_open_accepts_only_folders() {
         let temp = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(temp.path()).unwrap();
-        let project = root.join("Game with spaces");
-        std::fs::create_dir_all(project.join("Assets")).unwrap();
-        let file = project.join("Assets/角色.cs");
-        std::fs::write(&file, "class Player {}\n").unwrap();
-        let args = s(&["openidea", project.to_str().unwrap(), "--file", "Assets/角色.cs", "--line=12", "--column=5"]);
-        let launch = cli_launch(&args, &root).unwrap().unwrap();
-        assert_eq!(launch.project, Some(project.clone().into()));
-        assert_eq!(launch.files, [ide_core::IpcPath::from(file.clone())]);
-        assert_eq!(launch.positions, [FilePosition { path: file.into(), line: 11, column: 4 }]);
-        assert!(cli_launch(&s(&["openidea", "--file", project.to_str().unwrap()]), &root).is_err());
-        assert!(cli_launch(&s(&["openidea", "--file", "missing.cs"]), &root).is_err());
-        assert!(cli_launch(&s(&["openidea", "--file", "--line", "2"]), &root).is_err());
+        let file = root.join("a.txt");
+        std::fs::write(&file, "text").unwrap();
+        let project = cli_launch(&s(&["openidea", root.to_str().unwrap()]), &root).unwrap().unwrap();
+        assert_eq!(project.project, Some(root.clone().into()));
+        assert!(cli_launch(&s(&["openidea", file.to_str().unwrap()]), &root).is_err());
+        assert!(cli_launch(&s(&["openidea", "--line=2", file.to_str().unwrap()]), &root).is_err());
+        assert!(cli_launch(&s(&["openidea", "--file", file.to_str().unwrap()]), &root).is_err());
     }
 
     #[test]
-    fn explicit_project_routes_external_files_to_the_requested_window() {
+    fn cli_launch_opens_only_the_repository_folder() {
         let project = PathBuf::from("/game");
         let file = PathBuf::from("/package-cache/Package.cs");
         let launch = || path_launch_of(Some(project.clone()), vec![file.clone()]);
-        let windows = vec![
-            ("main".into(), Holds::Project(PathBuf::from("/package-cache"))),
-            ("project-1".into(), Holds::Project(project.clone())),
-        ];
-        assert_eq!(plan_cli_launch(launch(), &windows), vec![OpenStep::Files("project-1".into(), vec![file.clone()])]);
-        assert_eq!(plan_cli_launch(launch(), &[]), vec![OpenStep::New(Some(project.clone()), vec![file.clone()])]);
-        assert_eq!(
-            plan_cli_launch(launch(), &[("main".into(), Holds::Nothing)]),
-            vec![OpenStep::Launch("main".into(), Box::new(launch()))]
-        );
-    }
-
-    #[test]
-    fn command_line_folders_open_as_projects_and_files_in_light_edit() {
-        let dir = std::env::temp_dir();
-        assert_eq!(path_launch(dir.clone()).project, Some(dir.into()));
-        let file = std::env::current_exe().unwrap();
-        let launch = path_launch(file.clone());
-        assert_eq!((launch.project, launch.files), (None, vec![file.into()]));
-    }
-
-    #[test]
-    fn first_launch_keeps_wsl_files_apart_from_wsl_folders() {
-        let share = PathBuf::from(r"\\wsl.localhost\Ubuntu\home\me\app");
-        let folder = launch_for(share.clone(), true);
-        let remote =
-            RemoteLaunch { target: RemoteTarget::Wsl { distro: "Ubuntu".into() }, path: "/home/me/app".into() };
-        assert_eq!((folder.remote, folder.project, folder.files.len()), (Some(remote.clone()), None, 0));
-        let file = launch_for(share.join("main.py"), false);
-        assert_eq!((file.remote, file.project, file.files.len()), (None, None, 1));
-    }
-
-    #[test]
-    fn a_saved_wsl_project_reopens_as_a_remote_launch_without_the_share() {
-        let remote =
-            RemoteLaunch { target: RemoteTarget::Wsl { distro: "Ubuntu".into() }, path: "/home/me/app".into() };
-        for saved in [r"\\wsl.localhost\Ubuntu\home\me\app", "wsl://Ubuntu/home/me/app", "//wsl$/Ubuntu/home/me/app"] {
-            let launch = saved_project_launch(Path::new(saved)).expect(saved);
-            assert_eq!(launch.remote, Some(remote.clone()));
-            assert!(launch.project.is_none(), "{saved}");
-        }
-        assert!(same_saved_project(
-            Path::new(r"\\wsl.localhost\Ubuntu\home\me\app"),
-            Path::new("wsl://Ubuntu/home/me/app/")
-        ));
-        let ssh = saved_project_launch(Path::new("ssh://box/srv/app")).unwrap();
-        assert_eq!(
-            ssh.remote,
-            Some(RemoteLaunch { target: RemoteTarget::Ssh { config: "box".into() }, path: "/srv/app".into() })
-        );
-        let container =
-            saved_project_launch(Path::new("devcontainer://%2Fwork%2Fapp:devcontainer.json/workspaces/app")).unwrap();
-        assert_eq!(
-            container.remote,
-            Some(RemoteLaunch {
-                target: RemoteTarget::DevContainer { folder: "/work/app".into(), config: "devcontainer.json".into() },
-                path: "/workspaces/app".into(),
-            })
-        );
-        assert!(saved_project_launch(Path::new("/no/such/local/project-openidea")).is_none());
+        assert_eq!(plan_cli_launch(launch(), &[]), vec![OpenStep::New(Some(project), vec![])]);
+        assert!(plan_cli_launch(path_launch_of(None, vec![file]), &[]).is_empty());
     }
 
     fn p(s: &str) -> PathBuf {
@@ -3946,72 +3425,6 @@ mod tests {
     }
 
     #[test]
-    fn wsl_folders_open_as_wsl_projects() {
-        let (distro, linux_path) = ("Debian-12", "/srv/app");
-        let share = format!(r"\\wsl.localhost\{distro}{}", linux_path.replace('/', r"\"));
-        let share = share.as_str();
-        let remote = wsl_launch(&p(share)).unwrap();
-        assert_eq!(
-            remote,
-            RemoteLaunch { target: RemoteTarget::Wsl { distro: distro.into() }, path: linux_path.into() }
-        );
-        assert!(wsl_launch(&p(linux_path)).is_none());
-        let launch = Box::new(Launch { remote: Some(remote.clone()), ..Default::default() });
-        let folder = vec![(p(share), true)];
-        // A free window connects, else a new one; the window that has it open is focused.
-        assert_eq!(plan_open(folder.clone(), &[w("main", Holds::Nothing)]), [OpenStep::Launch("main".into(), launch)]);
-        assert_eq!(plan_open(folder.clone(), &[w("main", Holds::LightEdit)]), [OpenStep::NewRemote(remote.clone())]);
-        let open = Holds::Wsl { distro: distro.to_lowercase(), path: format!("{linux_path}/") };
-        assert_eq!(
-            plan_open(folder, &[w("main", Holds::Nothing), w("project-1", open)]),
-            [OpenStep::Focus("project-1".into())]
-        );
-        // Another distro's folder is a different project.
-        let other = Holds::Wsl { distro: format!("{distro}-other"), path: linux_path.into() };
-        assert!(!other.is_wsl_folder(&remote));
-        assert_eq!(launch_for(p(share), true).remote, Some(remote));
-    }
-
-    #[test]
-    fn files_opened_from_a_window_go_to_their_project_window_else_light_edit() {
-        let welcome_only = [w("main", Holds::Nothing), w("project-2", Holds::Nothing), w("project-3", Holds::Other)];
-        // With no local project or LightEdit window, the Welcome window turns into LightEdit itself.
-        let (steps, here) = plan_open_files("main", vec![p("/x/b.txt")], &welcome_only);
-        assert!(steps.is_empty());
-        assert_eq!(here, [p("/x/b.txt")]);
-        // A LightEdit window keeps loose files, even with another one open.
-        let files = vec![p("/proj/src/a.rs"), p("/x/b.txt")];
-        let light =
-            [w("main", Holds::LightEdit), w("project-1", Holds::Project(p("/proj"))), w("project-2", Holds::LightEdit)];
-        let (steps, here) = plan_open_files("main", files.clone(), &light);
-        assert_eq!(steps, [OpenStep::Files("project-1".into(), vec![p("/proj/src/a.rs")])]);
-        assert_eq!(here, [p("/x/b.txt")]);
-        // An existing LightEdit window takes them from a Welcome window.
-        let others = [w("main", Holds::Nothing), w("project-2", Holds::LightEdit)];
-        let (steps, here) = plan_open_files("main", vec![p("/x/b.txt")], &others);
-        assert_eq!((steps, here), (vec![OpenStep::Files("project-2".into(), vec![p("/x/b.txt")])], vec![]));
-        // A project window in the background doesn't take them from a Welcome window.
-        let with_proj = [
-            w("main", Holds::Nothing),
-            w("project-1", Holds::Project(p("/proj"))),
-            w("project-2", Holds::Nothing),
-            w("project-3", Holds::Other),
-        ];
-        let (steps, here) = plan_open_files("main", files.clone(), &with_proj);
-        assert_eq!(steps, [OpenStep::Files("project-1".into(), vec![p("/proj/src/a.rs")])]);
-        assert_eq!(here, [p("/x/b.txt")]);
-        // A remote project window gets a new LightEdit window, never a free one or its own.
-        let remote =
-            [w("project-3", Holds::Other), w("main", Holds::Nothing), w("project-1", Holds::Project(p("/proj")))];
-        let (steps, here) = plan_open_files("project-3", files, &remote);
-        assert_eq!(
-            steps,
-            [OpenStep::Files("project-1".into(), vec![p("/proj/src/a.rs")]), OpenStep::New(None, vec![p("/x/b.txt")])]
-        );
-        assert!(here.is_empty());
-    }
-
-    #[test]
     fn files_opened_while_running_join_the_focused_window_else_a_free_one_else_a_new_one() {
         // The focused local project window takes them, even with a LightEdit window open.
         let project =
@@ -4080,13 +3493,6 @@ mod tests {
                 diff: Some(Box::new(DiffFilesLaunch { left: "/a.txt".into(), right: "/b.txt".into(), base: None })),
                 ..Default::default()
             },
-            Launch {
-                remote: Some(RemoteLaunch {
-                    target: RemoteTarget::Wsl { distro: "Ubuntu".into() },
-                    path: "/project".into(),
-                }),
-                ..Default::default()
-            },
         ] {
             let st = WindowsState::default();
             let expected = pending_holds(Some(&launch));
@@ -4135,11 +3541,7 @@ mod tests {
         assert_eq!(auxiliary("comparison-project-2-14"), Some((AuxKind::Comparison, "project-2")));
         assert_eq!(auxiliary("diff-project-2-3"), Some((AuxKind::Diff, "project-2")));
         assert_eq!(auxiliary("editor-project-2-3"), Some((AuxKind::Editor, "project-2")));
-        assert_eq!(auxiliary("deployment-project-2"), Some((AuxKind::Deployment, "project-2")));
-        assert_eq!(auxiliary("new-project-project-2"), Some((AuxKind::NewProject, "project-2")));
-        assert_eq!(auxiliary("new-project-main"), Some((AuxKind::NewProject, "main")));
         assert_eq!(auxiliary("clone-project-2"), Some((AuxKind::Clone, "project-2")));
-        assert_eq!(auxiliary("connect-main"), Some((AuxKind::Connect, "main")));
         for label in ["main", "project-1", "comparison-main", "comparison-main-x", "settings-", "settingsmain"] {
             assert_eq!(auxiliary(label), None, "{label}");
         }
@@ -4147,15 +3549,7 @@ mod tests {
         assert_eq!(state_key("diff-main-3"), "diff");
         assert_eq!(state_key("editor-main-3"), "editor");
         assert_eq!(state_key("project-3"), "project-3");
-        let labels = [
-            "comparison-main-0",
-            "diff-main-1",
-            "editor-main-2",
-            "project-2",
-            "main",
-            "settings-main",
-            "deployment-project-2",
-        ];
+        let labels = ["comparison-main-0", "diff-main-1", "editor-main-2", "project-2", "main", "settings-main"];
         assert_eq!(sorted_labels(labels.into_iter().filter(|l| auxiliary_parent(l).is_none())), ["main", "project-2"]);
     }
 
@@ -4166,21 +3560,18 @@ mod tests {
             ("main", "app.about", Own),
             ("main", "editor.closeTab", Own),
             // #3625: Settings has no actions of its own; the rest of the menu runs in the project window.
-            ("settings-main", "app.checkForUpdates", Parent { label: "main", raise: true }),
-            ("settings-project-2", "file.newFile", Parent { label: "project-2", raise: true }),
+            ("settings-main", "vcs.fetch", Parent { label: "main", raise: true }),
+            ("settings-project-2", "vcs.fetch", Parent { label: "project-2", raise: true }),
             ("settings-main", "editor.closeTab", Parent { label: "main", raise: true }),
-            ("new-project-main", "file.newFile", Parent { label: "main", raise: true }),
             ("clone-main", "vcs.clone", Parent { label: "main", raise: true }),
-            ("clone-main", "vcs.cloneProject", Parent { label: "main", raise: true }),
-            ("new-project-project-2", "editor.closeTab", Parent { label: "project-2", raise: true }),
             ("settings-main", "file.settings", Parent { label: "main", raise: false }),
             ("settings-main", "app.quit", Parent { label: "main", raise: false }),
             ("comparison-main-0", "app.quit", Parent { label: "main", raise: false }),
             ("comparison-main-0", "editor.closeTab", Close),
             ("diff-main-1", "vcs.diff.next", Own),
+            ("diff-main-1", "vcs.fetch", Parent { label: "main", raise: true }),
+            ("comparison-main-0", "github.pullRequests", Parent { label: "main", raise: true }),
             // Its page has no About: before, choosing it there did nothing.
-            ("deployment-main", "app.about", Parent { label: "main", raise: true }),
-            ("deployment-main", "vcs.diff.next", Own),
             // ⌘` from any window, its page's actions and a dialog's parent notwithstanding.
             ("main", "window.next", Own),
             ("diff-main-1", "window.next", CycleWindows { forward: true }),
@@ -4189,10 +3580,9 @@ mod tests {
             ("editor-project-2-4", "window.previous", CycleWindows { forward: false }),
             // Application actions no auxiliary page registers run in its project window.
             ("diff-main-1", "app.about", Parent { label: "main", raise: true }),
-            ("editor-project-2-4", "file.openFile", Parent { label: "project-2", raise: true }),
-            ("deployment-main", "help.showLog", Parent { label: "main", raise: true }),
+            ("editor-project-2-4", "file.openProject", Parent { label: "project-2", raise: true }),
             ("comparison-main-0", "file.openRecentProject", Parent { label: "main", raise: true }),
-            ("diff-main-1", "view.toggleTheme", Parent { label: "main", raise: false }),
+            ("diff-main-1", "file.settings", Parent { label: "main", raise: false }),
             ("main", "app.about", Own),
             // Toggle Full Screen is the window's own: every auxiliary page registers it.
             ("diff-main-1", "window.toggleFullScreen", Own),
@@ -4253,19 +3643,9 @@ mod tests {
     fn macos_auxiliary_windows_bypass_physical_window_state_and_clamp_cocoa_bounds() {
         assert!(keeps_window_state("main"));
         assert!(keeps_window_state("project-2"));
-        for label in [
-            "settings",
-            "comparison",
-            "diff",
-            "deployment",
-            "settings-main",
-            "comparison-project-2-0",
-            "diff-main-9",
-            "deployment-main",
-            "new-project-main",
-            "clone-main",
-            "connect-main",
-        ] {
+        for label in
+            ["settings", "comparison", "diff", "settings-main", "comparison-project-2-0", "diff-main-9", "clone-main"]
+        {
             assert!(!keeps_window_state(label), "{label} must not use physical window-state");
         }
 
@@ -4339,10 +3719,7 @@ mod tests {
             menu_settings_launch("diff-project-2-42", false, true, "file.settings", Some("keymap".into())),
             Some(("project-2", Some("keymap".into()), false)),
         );
-        assert_eq!(
-            menu_settings_launch("settings-main", false, true, "file.newProjectsSettings", None),
-            Some(("main", Some("languages.java".into()), true)),
-        );
+        assert_eq!(menu_settings_launch("settings-main", false, true, "file.openProject", None), None);
         // Separate-window off, pending cold launch, or unrelated menu actions fall back to frontend dispatch.
         assert_eq!(menu_settings_launch("main", false, false, "file.settings", None), None);
         assert_eq!(menu_settings_launch("main", true, true, "file.settings", None), None);

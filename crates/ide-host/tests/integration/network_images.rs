@@ -35,7 +35,6 @@ fn images_on_a_share_are_read_only_where_a_project_is_open() {
         sink_for: Box::new(|_| Arc::new(NullSink)),
         owner: |w| w,
         runtime: runtime.handle().clone(),
-        project_environment: false,
     });
     let read = |path: PathBuf| runtime.block_on(fs_read_image(&host, path));
 
@@ -53,7 +52,6 @@ fn images_on_a_share_are_read_only_where_a_project_is_open() {
     }
 
     let project_root = over_smb("127.0.0.1", &root);
-    host.trust.decide(&project_root, true, false).unwrap();
     host.open_project("main", &project_root).unwrap();
     assert_eq!(read(in_project.clone()).unwrap(), wanted);
     // The whole share is one sign-in: a file outside the project folder is on it too.

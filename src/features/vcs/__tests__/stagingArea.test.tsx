@@ -278,7 +278,6 @@ describe("staging operations of the tree's nodes", () => {
       "Show Diff",
       "vcs.showDiffInNewWindow",
       ...(staging ? ["vcs.showThreeSideDiff"] : []),
-      "Jump to Source",
       "Copy Path",
       "Copy File Name",
     ]);

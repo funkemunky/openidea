@@ -7,7 +7,6 @@
 import { create } from "zustand";
 import { setContext } from "@/platform/context";
 import { useProject } from "@/platform/project";
-import { parseRemoteLocation } from "@/platform/remote";
 import {
   useContributions,
   type ToolWindowAnchor,
@@ -46,8 +45,9 @@ const NONE: SlotRecord = {
   right: null,
   "right-split": null,
 };
-const DEFAULT_VISIBLE: SlotRecord = { ...NONE, left: "project" };
-const STORAGE_PREFIX = "openidea.layout.v1:";
+const DEFAULT_VISIBLE: SlotRecord = { ...NONE, left: "commit", bottom: "git" };
+// Start with a Git-focused layout instead of restoring IDE tool windows.
+const STORAGE_PREFIX = "openidea.gitManager.layout.v1:";
 /** Stored layout format: 1 = one area per side (no `v` field), 2 = primary + split areas. */
 const LAYOUT_VERSION = 2;
 
@@ -284,8 +284,7 @@ function storageKey(scope: string) {
 
 function readStorage(scope: string): Record<string, unknown> | null {
   try {
-    const legacy = parseRemoteLocation(scope)?.path;
-    const raw = localStorage.getItem(storageKey(scope)) ?? (legacy ? localStorage.getItem(storageKey(legacy)) : null);
+    const raw = localStorage.getItem(storageKey(scope));
     const v: unknown = raw ? JSON.parse(raw) : null;
     return v && typeof v === "object" ? (v as Record<string, unknown>) : null;
   } catch {

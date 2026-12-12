@@ -1,70 +1,9 @@
-import type { BuildTool } from "@/bindings";
 import { getContext } from "@/platform/context";
-import { tx } from "@/platform/i18n";
+import { create } from "zustand";
 import { argKeys, contextFor, getAction, isActionVisible } from "@/platform/actions";
 import type { MenuItem } from "@/ui/Menu";
 import type { ProjectType } from "@/ui/projectType";
-import { create } from "zustand";
 import type { EditorInput } from "./editor";
-
-// ---------------------------------------------------------------------------
-// Project view roots shown below the project ("External Libraries", "Scratches").
-
-export interface ProjectViewRootEntry {
-  /** Key of a child entry whose label is not unique among its siblings. */
-  id?: string;
-  label: string;
-  /** Icon name from `ui/icons`. */
-  icon: string;
-  /** Folder whose contents the node lists (outside the project, or a `beforeProject` project folder); omitted for a group of `children`. */
-  path?: string;
-  /** `path` is a file: shown as a leaf (a solution item under a solution folder), not a folder listing. */
-  file?: boolean;
-  /** Child nodes of a group node (one per SDK, then its library folders), or leading virtual nodes of a folder entry (a project's Dependencies). */
-  children?: readonly ProjectViewRootEntry[];
-  /** Direct child names omitted from this folder's listing (case-insensitive, e.g. `bin` and `obj`). */
-  excludeNames?: readonly string[];
-  /** Grey text after the label ("library root"). */
-  detail?: string;
-  /** Untranslated text after `detail` (the parent folder of a same-named library root). */
-  note?: string;
-  /** A virtual row with no file or folder behind it (a package of a project's Dependencies). */
-  leaf?: boolean;
-  /** File whose Project view context-menu groups the node shows (a solution's `.sln`, or a project folder's `.csproj`). */
-  menuPath?: string;
-  /** Library sources: shown read-only (no new / rename / move / delete). */
-  readOnly?: boolean;
-}
-
-export interface ProjectViewRootContribution extends ProjectViewRootEntry {
-  id: string;
-  /** Lower first. */
-  order?: number;
-  /** Which project view mode lists it besides "Project" ("Scratches and Consoles"). */
-  scope?: "scratches";
-  /** Listed above the project folder (IDEA's module group of the build). */
-  beforeProject?: boolean;
-}
-
-export const useProjectViewRoots = create<{ roots: Map<string, ProjectViewRootContribution> }>(() => ({
-  roots: new Map(),
-}));
-
-export function registerProjectViewRoot(root: ProjectViewRootContribution): () => void {
-  useProjectViewRoots.setState((s) => ({ roots: new Map(s.roots).set(root.id, root) }));
-  return () =>
-    useProjectViewRoots.setState((s) => {
-      if (s.roots.get(root.id) !== root) return s;
-      const roots = new Map(s.roots);
-      roots.delete(root.id);
-      return { roots };
-    });
-}
-
-/** Registered project view roots in display order. */
-export function projectViewRoots(map: ReadonlyMap<string, ProjectViewRootContribution>): ProjectViewRootContribution[] {
-  return [...map.values()].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));
-}
 
 // ---------------------------------------------------------------------------
 // Context menu groups: features add items to the editor, project view and
@@ -207,8 +146,8 @@ export interface GitMenuContext {
  * disappear and `vcsAvailable` gates enablement on its own.
  */
 /** The label of the shared version control submenu: the system of `paths`' root, else the selected root's. */
-export function vcsMenuLabel(paths?: readonly string[]): string {
-  return contextFor(paths?.length ? [...paths] : undefined).vcsKind === "subversion" ? "Subversion" : "Git";
+export function vcsMenuLabel(_paths?: readonly string[]): string {
+  return "Git";
 }
 
 export function gitMenuItems({ paths, dirs, file, ignore, editorSelection }: GitMenuContext): MenuItem[] {
@@ -229,21 +168,9 @@ export function gitMenuItems({ paths, dirs, file, ignore, editorSelection }: Git
   const scope = some ? { context: argKeys([...paths]), before: vcsScope?.(paths) } : {};
   const action = (id: string, label?: string): MenuItem | null =>
     listed(id) ? { kind: "action", action: id, ...(label ? { label } : {}), ...scope } : null;
-  const svn = ctx.vcsKind === "subversion";
   const nonNull = (items: (MenuItem | null)[]): MenuItem[] => items.filter((i): i is MenuItem => i !== null);
-  const leadPath = paths[0] ?? "";
-  const leadName = leadPath.split(/[\\/]/).filter(Boolean).pop() ?? leadPath;
-  const leadDot = leadName.lastIndexOf(".");
-  const leadExt = leadDot > 0 && leadDot < leadName.length - 1 ? `*${leadName.slice(leadDot)}` : null;
   const ignoreSubmenu = ignore
-    ? svn
-      ? leadPath
-        ? nonNull([
-            act("svn.ignoreName", tx`Ignore ${leadName}`),
-            ...(leadExt ? [act("svn.ignoreExtension", tx`Ignore ${leadExt}`)] : []),
-          ])
-        : []
-      : nonNull([act("vcs.ignoreShared", ".gitignore"), act("vcs.ignoreLocal", ".git/info/exclude")])
+    ? nonNull([act("vcs.ignoreShared", ".gitignore"), act("vcs.ignoreLocal", ".git/info/exclude")])
     : [];
   const github = nonNull([
     action("github.pullRequests"),
@@ -258,16 +185,9 @@ export function gitMenuItems({ paths, dirs, file, ignore, editorSelection }: Git
   const items: (MenuItem | null)[] = [
     single && !dirs?.[0] ? act("vcs.commit", "Commit File…") : act("vcs.commit", "Commit…"),
     act("vcs.addToVcs", "Add"),
-    // Subversion's Update File / Update Directory, named for the selection as in IDEA.
-    act(
-      "svn.updateFiles",
-      single ? (dirs?.[0] ? "Update Directory" : "Update File") : dirs?.[0] ? "Update Directories" : "Update Files",
-    ),
-    ...(ignoreSubmenu.length
-      ? [{ label: svn ? "Ignore in Subversion (svn:ignore)" : "Add to .gitignore", submenu: ignoreSubmenu } as MenuItem]
-      : []),
+    ...(ignoreSubmenu.length ? [{ label: "Add to .gitignore", submenu: ignoreSubmenu } as MenuItem] : []),
     { kind: "separator" },
-    ...(file ? ([act("vcs.annotate", svn ? "Annotate" : "Annotate with Git Blame")] as (MenuItem | null)[]) : []),
+    ...(file ? ([act("vcs.annotate", "Annotate with Git Blame")] as (MenuItem | null)[]) : []),
     act("vcs.showDiff", "Show Diff"),
     ...(some ? ([act("vcs.compareWithBranch", "Compare with Branch…")] as (MenuItem | null)[]) : []),
     ...(file ? ([act("vcs.compareWithRevision", "Compare with Revision…")] as (MenuItem | null)[]) : []),
@@ -291,27 +211,7 @@ export function gitMenuItems({ paths, dirs, file, ignore, editorSelection }: Git
     action("vcs.stash", "Stash Changes…"),
     action("vcs.unstash", "Unstash Changes…"),
     { kind: "separator" },
-    // What only Subversion has.
-    ...(svn
-      ? [
-          action("svn.merge", "Merge From…"),
-          action("svn.updateOptions", "Update Directory…"),
-          act("svn.browseRepository", "Browse Repository…"),
-          act("svn.export", "Export…"),
-          action("svn.switchUrl", "Switch to URL…"),
-          action("svn.compareWithBranch", "Compare with Branch…"),
-          action("svn.configureBranches", "Configure Branches…"),
-          { kind: "separator" } as MenuItem,
-          act("svn.lock", "Lock…"),
-          act("svn.unlock", "Unlock"),
-          act("svn.properties", "Properties…"),
-          act("svn.cleanup", "Cleanup"),
-          act("svn.relocate", "Relocate…"),
-          act("svn.copyUrl", "Copy URL"),
-          { kind: "separator" } as MenuItem,
-        ]
-      : []),
-    ...(github.length && !svn ? [{ label: "GitHub", icon: "github", submenu: github } as MenuItem] : []),
+    ...(github.length ? [{ label: "GitHub", icon: "github", submenu: github } as MenuItem] : []),
     action("vcs.manageRemotes", "Manage Remotes…"),
     action("vcs.clone", "Get from Version Control…"),
   ];
@@ -342,65 +242,6 @@ export function provideProjectViewSelection(get: () => string[]): () => void {
 
 /** Selected project view paths (absolute); empty without a project view. */
 export const projectViewSelection = (): string[] => projectSelection?.() ?? [];
-
-// Project view folders whose contents are shown, for plugins that decorate the tree as it
-// opens (the `project-tree-expanded` event). Provided by features/project-tree.
-let projectExpanded: (() => string[]) | undefined;
-const projectExpandedListeners = new Set<(paths: readonly string[]) => void>();
-
-export function provideProjectViewExpanded(get: () => string[]): () => void {
-  projectExpanded = get;
-  return () => {
-    if (projectExpanded === get) projectExpanded = undefined;
-  };
-}
-
-/** Expanded project view folders (absolute paths); empty without a project view. */
-export const projectViewExpanded = (): string[] => projectExpanded?.() ?? [];
-
-/** Called by the project view with the folders it newly expanded. */
-export function notifyProjectViewExpanded(paths: readonly string[]): void {
-  for (const listener of projectExpandedListeners) listener(paths);
-}
-
-export function onProjectViewExpanded(listener: (paths: readonly string[]) => void): () => void {
-  projectExpandedListeners.add(listener);
-  return () => projectExpandedListeners.delete(listener);
-}
-
-const buildSyncedListeners = new Set<(tool: BuildTool, ok: boolean) => void>();
-
-/** Called by build tools when a Maven or Gradle sync finishes. */
-export function notifyBuildSynced(tool: BuildTool, ok: boolean): void {
-  for (const listener of buildSyncedListeners) listener(tool, ok);
-}
-
-export function onBuildSynced(listener: (tool: BuildTool, ok: boolean) => void): () => void {
-  buildSyncedListeners.add(listener);
-  return () => buildSyncedListeners.delete(listener);
-}
-
-/** One Java debug session's HotSwap reload: what it redefined, and how it went. */
-export interface JavaClassesRedefinedEvent {
-  /** The debug session's id. */
-  session: string;
-  /** Its run configuration's id; null for a session started without one (an attach). */
-  config: string | null;
-  classes: string[];
-  error: string | null;
-}
-
-const javaClassesRedefinedListeners = new Set<(event: JavaClassesRedefinedEvent) => void>();
-
-/** Called by the debugger after a session's HotSwap reload (the plugin runtime posts `java-classes-redefined`). */
-export function notifyJavaClassesRedefined(event: JavaClassesRedefinedEvent): void {
-  for (const listener of javaClassesRedefinedListeners) listener(event);
-}
-
-export function onJavaClassesRedefined(listener: (event: JavaClassesRedefinedEvent) => void): () => void {
-  javaClassesRedefinedListeners.add(listener);
-  return () => javaClassesRedefinedListeners.delete(listener);
-}
 
 // Commit / Local Changes selection while that tool window has focus. Provided by
 // features/vcs so Deployment (and similar) shortcuts see multi-file picks there.

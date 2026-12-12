@@ -406,7 +406,7 @@ pub fn sha256_file(path: &std::path::Path) -> IdeResult<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::platform::{Arch, Os};
+    use crate::platform::{Arch, Os, rule};
     use crate::registry::find;
 
     const MAC_ARM: Platform = Platform { os: Os::Mac, arch: Arch::Arm64 };
@@ -418,7 +418,10 @@ mod tests {
             {"name":"lua-language-server-3.13.5-darwin-arm64.tar.gz","browser_download_url":"https://x/a.tgz","size":123,"digest":"sha256:ABCDEF"},
             {"name":"lua-language-server-3.13.5-linux-x64.tar.gz","browser_download_url":"https://x/b.tgz","size":456,"digest":null}
         ]}"#;
-        let rules = find("lua-language-server").unwrap().asset_rules();
+        let rules = &[
+            rule(Os::Mac, Arch::Arm64, "lua-language-server-*-darwin-arm64.tar.gz"),
+            rule(Os::Linux, Arch::X64, "lua-language-server-*-linux-x64.tar.gz"),
+        ];
         let d = github_pick(json, rules, MAC_ARM).unwrap();
         assert_eq!(d.version, "3.13.5");
         assert_eq!(d.url, "https://x/a.tgz");
@@ -436,7 +439,7 @@ mod tests {
             {"name":"marksman-macos","browser_download_url":"https://x/m","size":1},
             {"name":"marksman-macos.sha256","browser_download_url":"https://x/m.sha256","size":1}
         ]}"#;
-        let d = github_pick(json, find("marksman").unwrap().asset_rules(), MAC_ARM).unwrap();
+        let d = github_pick(json, &[rule(Os::Mac, Arch::Arm64, "marksman-macos")], MAC_ARM).unwrap();
         assert_eq!(d.name, "marksman-macos");
         assert_eq!(d.checksum_url.as_deref(), Some("https://x/m.sha256"));
     }
@@ -445,7 +448,10 @@ mod tests {
     fn github_links_in_release_notes() {
         let json = r#"{"tag_name":"kotlin-lsp/v0.253.10629","assets":[],"body":
             "Downloads:\n* [macOS arm](https://download-cdn.jetbrains.com/kotlin-lsp/0.253.10629/kotlin-lsp-0.253.10629-mac-aarch64.zip)\n* [Linux](https://download-cdn.jetbrains.com/kotlin-lsp/0.253.10629/kotlin-lsp-0.253.10629-linux-x64.zip)."}"#;
-        let rules = find("kotlin-lsp").unwrap().asset_rules();
+        let rules = &[
+            rule(Os::Mac, Arch::Arm64, "kotlin-lsp-*-mac-aarch64.zip"),
+            rule(Os::Linux, Arch::X64, "kotlin-lsp-*-linux-x64.zip"),
+        ];
         let d = github_pick(json, rules, MAC_ARM).unwrap();
         assert_eq!(d.name, "kotlin-lsp-0.253.10629-mac-aarch64.zip");
         assert!(d.url.starts_with("https://download-cdn.jetbrains.com/"));
@@ -473,7 +479,10 @@ mod tests {
 
     #[test]
     fn github_web_assets_with_digest() {
-        let rules = find("lua-language-server").unwrap().asset_rules();
+        let rules = &[
+            rule(Os::Mac, Arch::Arm64, "lua-language-server-*-darwin-arm64.tar.gz"),
+            rule(Os::Linux, Arch::X64, "lua-language-server-*-linux-x64.tar.gz"),
+        ];
         let d = github_pick_web("LuaLS/lua-language-server", "3.13.5", ASSETS_HTML, None, rules, MAC_ARM).unwrap();
         assert_eq!(d.version, "3.13.5");
         assert_eq!(d.name, "lua-language-server-3.13.5-darwin-arm64.tar.gz");
@@ -498,7 +507,7 @@ mod tests {
             "2024-12-18",
             html,
             None,
-            find("marksman").unwrap().asset_rules(),
+            &[rule(Os::Mac, Arch::Arm64, "marksman-macos")],
             MAC_ARM,
         )
         .unwrap();
@@ -508,7 +517,10 @@ mod tests {
         );
 
         let notes = r#"<li><a href="https://download-cdn.jetbrains.com/kotlin-lsp/0.253.10629/kotlin-lsp-0.253.10629-mac-aarch64.zip?a=1&amp;b=2" rel="nofollow">macOS arm</a></li>"#;
-        let rules = find("kotlin-lsp").unwrap().asset_rules();
+        let rules = &[
+            rule(Os::Mac, Arch::Arm64, "kotlin-lsp-*-mac-aarch64.zip"),
+            rule(Os::Linux, Arch::X64, "kotlin-lsp-*-linux-x64.zip"),
+        ];
         let d =
             github_pick_web("Kotlin/kotlin-lsp", "kotlin-lsp/v0.253.10629", "", Some(notes), rules, MAC_ARM).unwrap();
         assert_eq!(d.name, "kotlin-lsp-0.253.10629-mac-aarch64.zip");
@@ -516,16 +528,6 @@ mod tests {
             d.url,
             "https://download-cdn.jetbrains.com/kotlin-lsp/0.253.10629/kotlin-lsp-0.253.10629-mac-aarch64.zip?a=1&b=2"
         );
-    }
-
-    #[test]
-    fn hashicorp() {
-        let json = r#"{"version":"0.36.4","url_shasums":"https://r/terraform-ls_0.36.4_SHA256SUMS","builds":[
-            {"arch":"arm64","os":"darwin","url":"https://r/terraform-ls_0.36.4_darwin_arm64.zip"},
-            {"arch":"amd64","os":"linux","url":"https://r/terraform-ls_0.36.4_linux_amd64.zip"}]}"#;
-        let d = hashicorp_pick(json, find("terraform-ls").unwrap().asset_rules(), MAC_ARM).unwrap();
-        assert_eq!(d.name, "terraform-ls_0.36.4_darwin_arm64.zip");
-        assert_eq!(d.checksum_url.as_deref(), Some("https://r/terraform-ls_0.36.4_SHA256SUMS"));
     }
 
     #[test]
@@ -538,70 +540,6 @@ mod tests {
             "https://download.eclipse.org/jdtls/milestones/1.40.0/jdt-language-server-1.40.0-202409261450.tar.gz"
         );
         assert!(jdtls_download("1.40.0", "../evil").is_err());
-    }
-
-    #[test]
-    fn openvsx() {
-        let json = r#"{"version":"0.60.0","files":{
-            "download":"https://open-vsx.org/api/vscjava/vscode-java-debug/0.60.0/file/vscjava.vscode-java-debug-0.60.0.vsix",
-            "sha256":"https://open-vsx.org/api/vscjava/vscode-java-debug/0.60.0/file/vscjava.vscode-java-debug-0.60.0.sha256"}}"#;
-        let rules = find("java-debug").unwrap().asset_rules();
-        let d = openvsx_pick(json, rules, MAC_ARM).unwrap();
-        assert_eq!(d.version, "0.60.0");
-        assert_eq!(d.name, "vscjava.vscode-java-debug-0.60.0.vsix");
-        assert!(d.checksum_url.unwrap().ends_with(".sha256"));
-        let other = json.replace("vscjava.vscode-java-debug-0.60.0.vsix", "something-else.zip");
-        assert!(openvsx_pick(&other, rules, LINUX).is_err());
-    }
-
-    #[test]
-    fn openvsx_rust_analyzer_platform_packages() {
-        use crate::platform::{Arch, Os};
-        let crate::registry::Method::Release { assets, .. } = find("rust-analyzer").unwrap().fallback.unwrap() else {
-            panic!("expected release fallback")
-        };
-        let targets = [
-            (Os::Mac, Arch::Arm64, "darwin-arm64"),
-            (Os::Mac, Arch::X64, "darwin-x64"),
-            (Os::Linux, Arch::Arm64, "linux-arm64"),
-            (Os::Linux, Arch::X64, "linux-x64"),
-            (Os::Windows, Arch::Arm64, "win32-arm64"),
-            (Os::Windows, Arch::X64, "win32-x64"),
-        ];
-        let base = "https://open-vsx.org/api/rust-lang/rust-analyzer";
-        let downloads: serde_json::Map<String, serde_json::Value> = targets
-            .iter()
-            .map(|(_, _, target)| {
-                (
-                    target.to_string(),
-                    format!("{base}/{target}/1.0.0/file/rust-lang.rust-analyzer-1.0.0@{target}.vsix").into(),
-                )
-            })
-            .collect();
-        let universal = serde_json::json!({
-            "version": "1.0.0", "downloads": downloads,
-            "files": {"download": format!("{base}/1.0.0/file/rust-lang.rust-analyzer-1.0.0.vsix")}
-        })
-        .to_string();
-        for (os, arch, target) in targets {
-            let platform = Platform { os, arch };
-            assert_eq!(
-                openvsx_platform_url(&universal, assets, platform).unwrap(),
-                Some(format!("{base}/{target}/1.0.0"))
-            );
-            let json = serde_json::json!({
-                "version": "1.0.0",
-                "files": {
-                    "download": downloads[target],
-                    "sha256": format!("{base}/{target}/1.0.0/file/rust-lang.rust-analyzer-1.0.0@{target}.sha256")
-                }
-            })
-            .to_string();
-            let download = openvsx_pick(&json, assets, platform).unwrap();
-            assert!(download.name.ends_with(&format!("@{target}.vsix")));
-            assert!(download.checksum_url.unwrap().ends_with(&format!("@{target}.sha256")));
-        }
-        assert!(openvsx_platform_url(&universal.replace("downloads", "unused"), assets, MAC_ARM).is_err());
     }
 
     #[test]

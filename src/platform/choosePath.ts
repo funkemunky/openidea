@@ -1,5 +1,4 @@
 import { isTauri } from "@/platform/ipc";
-import { isRemoteWindow } from "@/platform/remote";
 import type { DialogFilter, SaveDialogOptions } from "@/platform/dialog";
 import { isWebMode } from "@/platform/webBridge";
 
@@ -19,7 +18,7 @@ export interface HostPathOptions extends ChoosePathOptions {
 type HostChooser = (opts: HostPathOptions) => Promise<string[] | null>;
 let hostChooser: HostChooser | null = null;
 
-const shouldUseHostChooser = () => isRemoteWindow() || isWebMode() || otherMachine;
+const shouldUseHostChooser = () => isWebMode() || otherMachine;
 
 /**
  * Registers the in-app chooser that browses the remote host (the workbench's, in `inputDialogs`):

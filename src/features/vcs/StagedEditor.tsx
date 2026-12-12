@@ -4,7 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { useStore } from "zustand";
 import type { Pos } from "@/bindings";
 import { activeEditor, embeddedEditorExtensions } from "@/editor/api";
-import { executeAction, registerActions } from "@/platform/actions";
+import { registerActions } from "@/platform/actions";
 import { tx } from "@/platform/i18n";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
@@ -21,7 +21,6 @@ import { firstLineOf, languageFor, viewerBase } from "./cm";
 import { openVcsDiff, withChain, type DiffData } from "./diffInput";
 import { confirmDialog } from "./dialogs";
 import { baseName, stripSlash } from "./model";
-import { readWorkingText } from "./ops";
 import { stagingAreaOn } from "./staging";
 import { SHOW_THREE_SIDE_DIFF, stagingVersions } from "./stagingVersions";
 import { repoOf, statusOf } from "./store";
@@ -35,7 +34,6 @@ import {
 import styles from "./StagedEditor.module.css";
 
 const KIND = "git-staged";
-const LOCAL_ACTION = "vcs.showLocalVersion";
 export const SHOW_STAGED_VERSION = "vcs.showStagedVersion";
 const COMPARE_WITH_STAGED = "vcs.compareWithStagedVersion";
 const COMPARE_WITH_LOCAL = "vcs.compareStagedWithLocal";
@@ -107,15 +105,6 @@ function mountStagedView(doc: StagedDocument, parent: HTMLElement, caret?: Pos) 
   };
 }
 
-async function openLocal(doc: StagedDocument) {
-  const caret = viewCaret(doc.activeView());
-  const working = caret && (await readWorkingText(doc.path));
-  const selection =
-    caret && typeof working === "string" ? await mapCaret(doc.status.getState().text, working, caret) : undefined;
-  if (useProject.getState().project?.root === doc.project)
-    await editorService().openFile(doc.path, { focus: true, selection });
-}
-
 function compareStaged(doc: StagedDocument, target: Comparison): DiffData | undefined {
   const diff = stagingComparison(doc.path, target);
   if (!diff) return;
@@ -160,9 +149,6 @@ function StagedEditor({ input }: { input: EditorInput }) {
     <div className={styles.root}>
       <div className={styles.banner}>
         <span>{tx`This is the staged version of ${baseName(data.path)}`}</span>
-        <Button variant="ghost" onClick={() => void executeAction(LOCAL_ACTION, input.key)}>
-          Show Local Version
-        </Button>
         <Button
           variant="ghost"
           aria-haspopup="menu"
@@ -290,17 +276,6 @@ export function registerStagedEditor(): () => void {
         },
       },
       {
-        id: LOCAL_ACTION,
-        title: "Show Local Version",
-        category: "Git",
-        when: "vcsAvailable",
-        enabled: ({ arg }) => !!activeStagedDocument(arg),
-        run: ({ arg }) => {
-          const doc = activeStagedDocument(arg);
-          if (doc) return openLocal(doc);
-        },
-      },
-      {
         id: COMPARE_WITH_STAGED,
         title: "Compare with Staged Version",
         category: "Git",
@@ -339,7 +314,7 @@ export function registerStagedEditor(): () => void {
       menus: ["editor", "editorTab", "projectView"],
       items: (_menu, { paths, dirs, input }) => {
         if (input?.kind === KIND) {
-          return [{ kind: "action", action: LOCAL_ACTION, arg: input.key }, ...stagedComparisonItems(input.key)];
+          return stagedComparisonItems(input.key);
         }
         const path = paths[0];
         if (paths.length !== 1 || dirs?.[0] || !canShow(path)) return [];

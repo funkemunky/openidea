@@ -1,9 +1,9 @@
-import { expect, test } from "./fixtures";
+import { expect, openChangedFile, test } from "./fixtures";
 
 /** Heights IDEA's Islands theme uses in compact mode (`*.compact` keys), against the defaults. */
 const SIZES = {
-  normal: { titleBar: 40, treeRow: 24, stripeIcon: 20, statusBar: 32, runButton: 30 },
-  compact: { titleBar: 32, treeRow: 22, stripeIcon: 16, statusBar: 24, runButton: 26 },
+  normal: { titleBar: 40, treeRow: 24, stripeIcon: 20, statusBar: 32 },
+  compact: { titleBar: 32, treeRow: 22, stripeIcon: 16, statusBar: 24 },
 };
 
 async function measure(page: import("@playwright/test").Page) {
@@ -11,15 +11,15 @@ async function measure(page: import("@playwright/test").Page) {
     const height = (selector: string) => document.querySelector(selector)?.getBoundingClientRect().height ?? null;
     return {
       titleBar: height("header"),
-      treeRow: height('[role="tree"][aria-label="Project"] [role="treeitem"]'),
+      treeRow: height('[role="tree"][aria-label="Changes"] [role="treeitem"]'),
       stripeIcon: height("[data-stripe-button] svg"),
       statusBar: height('footer[aria-label="Status bar"]'),
-      runButton: height("[data-run-chooser] + * button"),
     };
   });
 }
 
 test("Compact Mode shrinks rows, toolbars, stripes and the status bar like IDEA", async ({ workbench: page }, info) => {
+  await openChangedFile(page, "build.gradle.kts");
   // Plain-browser mode has no settings backend: set what the toggle action would store.
   const setCompact = (compactMode: boolean) =>
     page.evaluate(async (compactMode) => {

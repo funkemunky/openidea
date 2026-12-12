@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const openProject = vi.fn();
-const openRemoteProject = vi.fn();
-const openPaired = vi.fn();
-const UNC = String.raw`\\wsl.localhost\Ubuntu\home\me\app`;
 
 vi.mock("@/platform/ipc", async (orig) => {
   const real = await orig<typeof import("@/platform/ipc")>();
@@ -13,9 +10,6 @@ vi.mock("@/platform/ipc", async (orig) => {
     commands: {
       ...real.commands,
       closeProject: vi.fn(async () => {}),
-      openProject: (path: string) => openPaired(path),
-      wslResolve: async (p: string) =>
-        p === UNC ? { target: { kind: "wsl", distro: "Ubuntu" }, path: "/home/me/app" } : null,
     },
   };
 });
@@ -23,9 +17,6 @@ vi.mock("@/platform/project", async (orig) => {
   const real = await orig<typeof import("@/platform/project")>();
   return { ...real, openProject: (p: string) => openProject(p) };
 });
-vi.mock("@/workbench/projectWindow", () => ({
-  openRemoteProject: (...a: unknown[]) => openRemoteProject(...a),
-}));
 const executeAction = vi.fn(async (_id: string, _arg?: unknown) => true);
 vi.mock("@/platform/actions", async (orig) => {
   const real = await orig<typeof import("@/platform/actions")>();
@@ -45,73 +36,13 @@ const { useProject } = await import("@/platform/project");
 beforeEach(() => {
   openProject.mockReset();
   executeAction.mockClear();
-  openRemoteProject.mockReset().mockResolvedValue(true);
   useProject.setState({ project: null, lightEdit: false });
 });
 
 describe("openRecent", () => {
-  it("switches the phone to a paired SSH project and remembers its full location", async () => {
-    vi.stubEnv("VITE_OPENIDEA_PHONE", "1");
-    const path = "ssh://box/srv/app";
-    const project = { name: "app", root: "/srv/app", settings: {}, trusted: true, isGit: true };
-    openPaired.mockResolvedValue({ status: "ok", data: project });
-    try {
-      expect(await openRecent({ path, name: "app" })).toBe(true);
-      expect(openPaired).toHaveBeenCalledWith(path);
-      expect(useProject.getState().project).toEqual(project);
-      expect(sessionStorage.getItem("openidea.phone.project")).toBe(path);
-      expect(openRemoteProject).not.toHaveBeenCalled();
-    } finally {
-      sessionStorage.removeItem("openidea.phone.project");
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it("opens a saved SSH host directly even when the same recent was opened through the desktop", async () => {
-    const { registerPhoneHostOpener } = await import("@/phone/project");
-    vi.stubEnv("VITE_OPENIDEA_PHONE", "1");
-    const open = vi.fn(async () => true);
-    const unregister = registerPhoneHostOpener(["box"], open);
-    const path = "ssh://box/srv/app";
-    sessionStorage.setItem("openidea.phone.project", path);
-    openPaired.mockClear();
-    try {
-      expect(await openRecent({ path, name: "app" })).toBe(true);
-      expect(open).toHaveBeenCalledWith("box", "/srv/app");
-      expect(openPaired).not.toHaveBeenCalled();
-    } finally {
-      unregister();
-      sessionStorage.removeItem("openidea.phone.project");
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it("opens a legacy WSL UNC recent through the distro, not as a local folder", async () => {
-    expect(await openRecent({ path: UNC, name: "app" })).toBe(true);
-    expect(openRemoteProject).toHaveBeenCalledWith(
-      { kind: "wsl", distro: "Ubuntu" },
-      "/home/me/app",
-      expect.any(Function),
-    );
-    expect(openProject).not.toHaveBeenCalled();
-  });
-
-  it("still opens a plain local recent locally", async () => {
+  it("opens a local recent locally", async () => {
     await openRecent({ path: "/p/local", name: "local" });
     expect(openProject).toHaveBeenCalledWith("/p/local");
-    expect(openRemoteProject).not.toHaveBeenCalled();
-  });
-
-  it("joins a remote open that is still connecting instead of connecting twice", async () => {
-    let finish!: (ok: boolean) => void;
-    openRemoteProject.mockReturnValue(new Promise<boolean>((resolve) => (finish = resolve)));
-    const first = openRecent({ path: UNC, name: "app" });
-    const second = openRecent({ path: UNC, name: "app" });
-    finish(true);
-    expect(await Promise.all([first, second])).toEqual([true, true]);
-    expect(openRemoteProject).toHaveBeenCalledTimes(1);
-    await openRecent({ path: UNC, name: "app" });
-    expect(openRemoteProject).toHaveBeenCalledTimes(2);
   });
 
   it("hands the window chosen with a modifier key to the Open Recent action, project open or not", async () => {
@@ -129,15 +60,5 @@ describe("openRecent", () => {
     await openRecent(local);
     expect(openProject).toHaveBeenCalledWith("/p/local");
     expect(executeAction).toHaveBeenCalledTimes(2);
-  });
-
-  it("opens a remote recent in the window chosen with a modifier key", async () => {
-    expect(await openRecent({ path: UNC, name: "app" }, "new")).toBe(true);
-    expect(openRemoteProject).toHaveBeenCalledWith(
-      { kind: "wsl", distro: "Ubuntu" },
-      "/home/me/app",
-      expect.any(Function),
-      "new",
-    );
   });
 });

@@ -1,5 +1,5 @@
 import type { Locator } from "@playwright/test";
-import { expect, openFromTree, PROJECT, stubDesktop, test } from "./fixtures";
+import { expect, openChangedFile, stubDesktop, test } from "./fixtures";
 
 async function paintedColors(element: Locator, imageColor: number[]) {
   const screenshot = await element.screenshot({ animations: "disabled", scale: "css" });
@@ -27,16 +27,9 @@ async function paintedColors(element: Locator, imageColor: number[]) {
   );
 }
 
-test("the background image stays behind editor text and tool window labels", async ({
-  workbench: page,
-  browserName,
-}) => {
-  const editor = await openFromTree(page, "build.gradle.kts");
-  await editor.locator(".cm-content").click();
-  await page.keyboard.press("Meta+A");
-  await page.keyboard.insertText("MMMMMMMMMMMMMMMM");
-  const line = editor.locator(".cm-line").first();
-  const project = page.getByRole("tree", { name: "Project" }).getByText(PROJECT, { exact: true });
+test("the background image stays behind Commit change labels", async ({ workbench: page, browserName }) => {
+  await openChangedFile(page, "build.gradle.kts");
+  const change = page.getByRole("tree", { name: "Changes", exact: true }).getByText("Changes", { exact: true });
   await page.mouse.move(0, 0);
   await stubDesktop(page);
   if (browserName === "webkit") {
@@ -68,7 +61,7 @@ test("the background image stays behind editor text and tool window labels", asy
       applyBackgroundImage({ path: "/image.png", opacity, fill: "scale", anchor: "center" });
     }, opacity);
     const imageColor = [30, 180, 90].map((channel) => Math.round(255 + ((channel - 255) * opacity) / 100));
-    for (const target of [line, project]) {
+    for (const target of [change]) {
       const { textPixels, imagePixels } = await paintedColors(target, imageColor);
       expect(textPixels, "foreground glyphs painted in their theme color").toBeGreaterThan(0);
       expect(imagePixels, `the image is visible at ${opacity}% opacity behind the glyphs`).toBeGreaterThan(0);

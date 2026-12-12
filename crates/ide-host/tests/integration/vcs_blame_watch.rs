@@ -28,7 +28,6 @@ async fn a_mailmap_written_outside_the_ide_reaches_the_kept_blame() {
     std::fs::write(&mailmap, "First Name <test@example.com>\n").unwrap();
     let mtime = std::fs::metadata(&mailmap).unwrap().modified().unwrap();
     let host = Host::new(common::host_config(&base));
-    host.trust.decide(&root, true, false).unwrap();
     let project = host.open_project("main", &root).unwrap();
     for _ in 0..500 {
         if !project.repos().is_empty() {

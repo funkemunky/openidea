@@ -39,10 +39,3 @@ export function fileTabSizeExtension(path: string): Extension {
     }),
   ];
 }
-
-/** The tab size `path`'s text is drawn with, for views that are not CodeMirror editors. */
-export function useFileTabSize(path: string | null): number | undefined {
-  const open = useDocMeta((s) => (path ? s[path]?.indent.tabSize : undefined));
-  const settings = useProject((s) => s.settings?.editor);
-  return path ? (open ?? codeStyleTabSize(path, settings)) : undefined;
-}

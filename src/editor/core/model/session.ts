@@ -8,7 +8,6 @@
  * TabsState with new ids.
  */
 import { ipcPath } from "@/platform/paths";
-import { parseRemoteLocation } from "@/platform/remote";
 import type { EditorInput } from "@/workbench/contributions";
 import { initialTabsState, paneIds, type LayoutNode, type Pane, type Tab, type TabsState } from "./tabs";
 
@@ -46,7 +45,7 @@ export interface EditorSession {
   closed?: Record<string, FileViewState>;
 }
 
-const STORAGE_PREFIX = "openidea.editorSession.v1:";
+const STORAGE_PREFIX = "openidea.gitManager.editorSession.v1:";
 
 const isFileTab = (t: Tab) => t.input.kind === "file" && !!t.input.path;
 
@@ -238,12 +237,8 @@ export function restoreTabsState(session: EditorSession, fileKey: (path: string)
 
 export function loadSession(root: string): EditorSession | null {
   try {
-    const legacyRemote = parseRemoteLocation(root)?.path;
     // Sessions saved under the backslash spelling of a Windows root or bare remote path are picked up too.
-    const raw =
-      localStorage.getItem(STORAGE_PREFIX + root) ??
-      (legacyRemote ? localStorage.getItem(STORAGE_PREFIX + legacyRemote) : null) ??
-      legacyWindowsSession(root);
+    const raw = localStorage.getItem(STORAGE_PREFIX + root) ?? legacyWindowsSession(root);
     return raw ? parseSession(JSON.parse(raw)) : null;
   } catch {
     return null;

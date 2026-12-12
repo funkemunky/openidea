@@ -37,12 +37,12 @@ beforeEach(() => {
   resetToolWindowLayout();
   resetDistractionFree();
   disposers = [
-    registerToolWindow({ id: "project", title: "Project", icon: "folder", anchor: "left", component: Empty }),
-    registerToolWindow({ id: "terminal", title: "Terminal", icon: "terminal", anchor: "bottom", component: Empty }),
+    registerToolWindow({ id: "commit", title: "Commit", icon: "commit", anchor: "left", component: Empty }),
+    registerToolWindow({ id: "git", title: "Git", icon: "branch", anchor: "bottom", component: Empty }),
     registerToolWindow({ id: "structure", title: "Structure", icon: "structure", anchor: "right", component: Empty }),
   ];
   loadToolWindowLayout("/work/df");
-  showToolWindow("terminal");
+  showToolWindow("git");
 });
 
 afterEach(() => {
@@ -51,7 +51,7 @@ afterEach(() => {
   useKeymap.setState({ overrides: {} });
 });
 
-const savedVisible = () => JSON.parse(localStorage.getItem("openidea.layout.v1:/work/df")!).visible;
+const savedVisible = () => JSON.parse(localStorage.getItem("openidea.gitManager.layout.v1:/work/df")!).visible;
 
 describe("distraction free mode", () => {
   it("toggles with one action whose title flips Enter / Exit, publishing a context key", async () => {
@@ -69,27 +69,27 @@ describe("distraction free mode", () => {
 
   it("hides tool windows and restores the previous layout on exit", () => {
     setDistractionFree(true);
-    expect(isToolWindowVisible("project")).toBe(false);
-    expect(isToolWindowVisible("terminal")).toBe(false);
+    expect(isToolWindowVisible("commit")).toBe(false);
+    expect(isToolWindowVisible("git")).toBe(false);
     // A window opened meanwhile (by shortcut) is gone again after exit.
     showToolWindow("structure");
     expect(isToolWindowVisible("structure")).toBe(true);
     setDistractionFree(false);
-    expect(isToolWindowVisible("project")).toBe(true);
-    expect(isToolWindowVisible("terminal")).toBe(true);
+    expect(isToolWindowVisible("commit")).toBe(true);
+    expect(isToolWindowVisible("git")).toBe(true);
     expect(isToolWindowVisible("structure")).toBe(false);
   });
 
   it("persists the layout to restore, not the hidden one", () => {
     setDistractionFree(true);
     showToolWindow("structure");
-    expect(savedVisible()).toMatchObject({ left: "project", bottom: "terminal", right: null });
+    expect(savedVisible()).toMatchObject({ left: "commit", bottom: "git", right: null });
     // Leaving the mode (now or after a restart) loads the normal layout.
     resetDistractionFree();
     resetToolWindowLayout();
     loadToolWindowLayout("/work/df");
-    expect(isToolWindowVisible("project")).toBe(true);
-    expect(isToolWindowVisible("terminal")).toBe(true);
+    expect(isToolWindowVisible("commit")).toBe(true);
+    expect(isToolWindowVisible("git")).toBe(true);
   });
 
   it("does not disturb Hide All Tool Windows", () => {
@@ -97,7 +97,7 @@ describe("distraction free mode", () => {
     hideAllToolWindows();
     setDistractionFree(false);
     expect(useToolWindowLayout.getState().stashed).toBeNull();
-    expect(isToolWindowVisible("project")).toBe(true);
+    expect(isToolWindowVisible("commit")).toBe(true);
   });
 
   it("survives an app restart and re-applies to a newly loaded project", () => {
@@ -110,9 +110,9 @@ describe("distraction free mode", () => {
     disposers.push(installDistractionFree());
     expect(isDistractionFree()).toBe(true);
     loadToolWindowLayout("/work/df");
-    expect(isToolWindowVisible("project")).toBe(false);
+    expect(isToolWindowVisible("commit")).toBe(false);
     setDistractionFree(false);
-    expect(isToolWindowVisible("project")).toBe(true);
+    expect(isToolWindowVisible("commit")).toBe(true);
     expect(localStorage.getItem("openidea.distractionFree")).toBeNull();
   });
 
@@ -210,12 +210,12 @@ describe("distraction free shell", () => {
     const { unmount } = render(<Workbench />);
     expect(await screen.findByText("df-demo")).toBeInTheDocument();
     expect(screen.getByText("status-x")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Project" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Commit" })).toBeInTheDocument();
 
     act(() => setDistractionFree(true));
     expect(screen.queryByText("df-demo")).toBeNull();
     expect(screen.queryByText("status-x")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Project" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Commit" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Search Everywhere" })).toBeNull();
     const bar = document.querySelector("header[data-titlebar='compact']");
     // macOS and Windows use their own drag region attribute (window-drag.ts); jsdom reports the host OS.
@@ -248,7 +248,7 @@ describe("distraction free shell", () => {
     expect(screen.queryByText("df-demo")).toBeNull();
     expect(document.querySelector("header[data-titlebar='compact']")?.textContent).toBe("df-demo – main.rs");
     expect(screen.getByText("status-x")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Project" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Commit" })).toBeInTheDocument();
 
     appearance({ showStatusBar: false });
     expect(screen.getByText("df-demo")).toBeInTheDocument();

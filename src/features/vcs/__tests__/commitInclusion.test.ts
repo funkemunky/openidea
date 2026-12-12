@@ -83,6 +83,12 @@ describe("changes left out of a commit (#1539)", () => {
     expect(excludedHunks.get(files[5]!.path)).toEqual(new Set(["h1"]));
   });
 
+  it.each([true, false])("passes the Git hook choice through to the commit (%s)", async (runHooks) => {
+    useCommit.setState({ runHooks });
+    await commitChanges();
+    expect(commit.mock.calls[0]?.[2].runHooks).toBe(runHooks);
+  });
+
   it("leaves staged files out of the commit without unstaging them", async () => {
     const staged = { ...files[7]!, staged: "modified" as const, unstaged: null };
     useVcs.setState({ status: [...files.slice(0, 7), staged] });

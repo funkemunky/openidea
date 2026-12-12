@@ -34,8 +34,7 @@ import { DiffFontZoomProvider, useDiffFontZoomSurface } from "./diffFontZoom";
 import { diffInput, hasGitlink, openDiff, withChain, type DiffData } from "./diffInput";
 import { loadDiffOptions, saveDiffOptions } from "./diffOptions";
 import { useGitDiffEntries, type DiffEntriesCache } from "./gitDiffEntries";
-import { KIND_COLOR, KIND_LABEL, baseName, fileCount, stripSlash } from "./model";
-import { useVcs } from "./store";
+import { KIND_COLOR, KIND_LABEL, baseName, fileCount } from "./model";
 import { ownedStagedDocument } from "./stagedDocument";
 import styles from "./CombinedDiff.module.css";
 
@@ -143,7 +142,6 @@ const Block = memo(function Block({
   const name = baseName(item.path);
   const root = useProject((s) => s.project?.root ?? "");
   const dir = entry.detail ?? relativeDir(root, item.path);
-  const statusDir = useVcs((s) => s.status.some((f) => stripSlash(f.path) === stripSlash(item.path) && f.dir));
   return (
     <section
       className={styles.block}
@@ -166,14 +164,6 @@ const Block = memo(function Block({
           // The file's own diff, still knowing its siblings for Compare Next File.
           onClick={() => void editorService().openInput(diffInput(withChain(items, index)), { focus: true })}
         />
-        {!diff.loading && !gitlink && !statusDir && item.right.type === "worktree" && (
-          <IconButton
-            icon="edit"
-            title="Jump to Source"
-            size="small"
-            onClick={() => void editorService().openFile(item.path, { focus: true })}
-          />
-        )}
         <span className={styles.sep} aria-hidden="true" />
         <div className={styles.file} title={`${item.path}\n${tx(KIND_LABEL[kind])}`}>
           <Icon name={fileIconName(name)} size={16} />

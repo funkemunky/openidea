@@ -4,16 +4,7 @@
  * parent; each listed action's shortcuts replace the parent's.
  */
 import { IDEA_ACTIONS } from "@/platform/ideaActions";
-import type { CustomKeymap } from "@/bindings";
-import {
-  customKeymapId,
-  defaultPreset,
-  isValidBinding,
-  normalizeBinding,
-  PRESET_TITLES,
-  withBindings,
-  type Keymap,
-} from "@/platform/keymap";
+import { defaultPreset, isValidBinding, normalizeBinding, withBindings, type Keymap } from "@/platform/keymap";
 
 export interface ImportedIdeaKeymap {
   name: string;
@@ -152,17 +143,4 @@ export function parseIdeaKeymap(xml: string): ImportedIdeaKeymap {
     unknownActions,
     skippedShortcuts,
   };
-}
-
-/**
- * Adds a parsed keymap to the user keymaps under its own name, replacing an
- * earlier import of the same name (a name a bundled keymap has gets a suffix).
- */
-export function addIdeaKeymap(
-  customs: Record<string, CustomKeymap>,
-  parsed: ImportedIdeaKeymap,
-): { id: string; customs: Record<string, CustomKeymap> } {
-  const name = Object.values(PRESET_TITLES).includes(parsed.name) ? `${parsed.name} (JetBrains)` : parsed.name;
-  const id = Object.keys(customs).find((k) => customs[k]?.name === name) ?? customKeymapId(name, customs);
-  return { id, customs: { ...customs, [id]: { name, parent: parsed.parent, overrides: parsed.overrides } } };
 }

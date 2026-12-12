@@ -392,8 +392,8 @@ export const openideaTheme = EditorView.theme({
 
   // Indent guides (cm/indentGuides.ts): one 1px strip per guide, positioned per guide.
   // Above the text so a selection, or a mark's background, never covers part of a guide.
-  ".cm-openidea-guides, .cm-openidea-guidesOn .cm-openidea-lens": { position: "relative" },
-  ".cm-openidea-guides::after, .cm-openidea-guidesOn .cm-openidea-lens::after": {
+  ".cm-openidea-guides": { position: "relative" },
+  ".cm-openidea-guides::after": {
     content: '""',
     position: "absolute",
     inset: "0",
@@ -406,7 +406,7 @@ export const openideaTheme = EditorView.theme({
   },
   // Filled steps are wide, so they go with the row backgrounds, under the selection layer:
   // a selection, a search match and the caret row keep their own colours across the indentation.
-  ".cm-openidea-guidesFill .cm-openidea-guides::after, .cm-openidea-guidesFill .cm-openidea-lens::after": {
+  ".cm-openidea-guidesFill .cm-openidea-guides::after": {
     zIndex: "-1000",
   },
 

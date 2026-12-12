@@ -11,7 +11,6 @@ import {
   titledPage,
 } from "../model/pages";
 import { BEHAVIOR_PAGES } from "../pages/behavior";
-import { EDITOR_PAGES } from "../pages/editor";
 import { specLabels } from "../pages/spec";
 
 const C = () => null;
@@ -70,17 +69,9 @@ describe("page tree", () => {
   });
 
   it("indexes built-in option labels for search", () => {
-    const general = EDITOR_PAGES.find((p) => p.id === "editor.general")!;
-    expect(general.dynamicLabels!()).toEqual(
-      expect.arrayContaining(["Soft-wrap files", "Reformat code on save", "Save Files"]),
-    );
-    const completion = EDITOR_PAGES.find((p) => p.id === "editor.general.codeCompletion")!;
-    expect(completion.dynamicLabels!()).toEqual(
-      expect.arrayContaining(["Show suggestions as you type", "First letter only"]),
-    );
     const appearance = BEHAVIOR_PAGES.find((p) => p.id === "appearance")!;
     expect(specLabels(appearance)).toEqual(
-      expect.arrayContaining(["Accent color", "High Contrast", "UI font size", "Zoom", "Compact mode", "Antialiasing"]),
+      expect.arrayContaining(["Accent color", "High Contrast", "UI font size", "Zoom", "Compact mode"]),
     );
   });
 });

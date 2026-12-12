@@ -13,7 +13,6 @@ import { create } from "zustand";
 import type { Branch, BranchInfo, FileStatus, Stash, TrackedTip, UnfetchedBranch, VcsKind } from "@/bindings";
 import { call, commands, isTauri, onIdeEvent } from "@/platform/ipc";
 import { setContext } from "@/platform/context";
-import { setOtherVcsRoots } from "@/platform/gitEnabled";
 import { useProject } from "@/platform/project";
 import { setFileDecorations } from "@/workbench/contributions";
 import { renamedFromPath } from "./changes";
@@ -158,25 +157,6 @@ export function rootOfKind(repo: string | null, kind: VcsKind = "git"): string |
 /** The Annotate item for `path`: blame is Git's word, other systems annotate. */
 export function annotateLabel(path: string | null | undefined): string {
   return vcsKindOf(path ? repoOf(path) : null) === "git" ? "Annotate with Git Blame" : "Annotate";
-}
-
-/** Keeps [`setOtherVcsRoots`] in step with the project's roots (Enable Git integration leaves them). */
-export function trackOtherVcsRoots(): () => void {
-  const sync = (s: VcsState) => {
-    const kinds = new Set(s.roots.map((root) => kindOf(s, root)));
-    const [only] = kinds;
-    const menu = kinds.size > 1 ? "vcs" : only === "subversion" ? "svn" : only === "perforce" ? "vcs" : "git";
-    setOtherVcsRoots(
-      [...kinds].some((kind) => kind !== "git"),
-      menu,
-    );
-  };
-  sync(useVcs.getState());
-  const off = useVcs.subscribe(sync);
-  return () => {
-    off();
-    setOtherVcsRoots(false);
-  };
 }
 
 function kindOf(s: Pick<VcsState, "kinds">, root: string | null | undefined): VcsKind {
@@ -832,25 +812,6 @@ export async function discoverRoots() {
   setContext("vcsAvailable", true);
   void refreshNow();
 }
-
-export const useSvnPanelRefresh = create<{ incomingVersion: number; wcInfoVersion: number }>(() => ({
-  incomingVersion: 0,
-  wcInfoVersion: 0,
-}));
-
-/** Signals Subversion panels (Incoming & Working Copies) to reload after Update / Switch. */
-export function notifySvnProjectUpdated() {
-  useSvnPanelRefresh.setState((s) => ({
-    incomingVersion: s.incomingVersion + 1,
-    wcInfoVersion: s.wcInfoVersion + 1,
-  }));
-}
-
-/** Signals the Subversion Working Copies Information tab to reload metadata. */
-export function notifySvnWorkingCopiesChanged() {
-  useSvnPanelRefresh.setState((s) => ({ wcInfoVersion: s.wcInfoVersion + 1 }));
-}
-
 /** Tracks the open project and backend events. Returns a disposer. */
 export function installVcsStore(): () => void {
   const syncFetchContext = ({ hasRemotes, remoteBusy }: VcsState) =>

@@ -1,23 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createRef } from "react";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { OpenProject, RecentProject, RecentProjectGroup } from "@/platform/ipc";
-import { remoteLocation } from "@/platform/remote";
 
-const wsl = { kind: "wsl", distro: "Ubuntu-24.04" } as const;
 let open: OpenProject[] = [];
 let recent: RecentProject[] = [];
 let groups: RecentProjectGroup[] = [];
-
-let refreshPhoneProjects: (() => void) | undefined;
-vi.mock("@/phone/project", () => ({
-  onPhoneProjectsChanged: (refresh: () => void) => {
-    refreshPhoneProjects = refresh;
-    return () => {
-      refreshPhoneProjects = undefined;
-    };
-  },
-}));
 
 const openRecent = vi.fn();
 vi.mock("./recent", async (importOriginal) => {
@@ -54,44 +42,12 @@ beforeEach(() => {
 });
 
 describe("ProjectPopup", () => {
-  it("refreshes an open phone picker when the desktop opens an SSH project", async () => {
-    vi.stubEnv("VITE_OPENIDEA_PHONE", "1");
-    open = [];
-    recent = [project("local", 1)];
-    const anchor = createRef<HTMLButtonElement>();
-    const view = render(
-      <>
-        <button ref={anchor} />
-        <ProjectPopup anchor={anchor} onClose={() => {}} />
-      </>,
-    );
-    try {
-      await screen.findByText("local");
-      recent = [...recent, { ...project("tauri", 2), path: "ssh://box/srv/tauri" }];
-      await act(async () => refreshPhoneProjects?.());
-      fireEvent.click(await screen.findByText("tauri"));
-      expect(openRecent).toHaveBeenCalledWith(recent[1], null);
-    } finally {
-      view.unmount();
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it("lists remote windows under Open Projects, not again under Recent Projects", async () => {
+  it("lists open repositories separately from recent repositories", async () => {
     open = [
-      { name: "FastAPIProject", root: "/root/projetos/FastAPIProject", current: true, remote: wsl },
-      { name: "datahub-front", root: "/root/projetos/datahub-front", current: false, remote: wsl },
+      { name: "first", root: "/w/first", current: true },
+      { name: "second", root: "/w/second", current: false },
     ];
-    recent = [
-      {
-        path: remoteLocation(wsl, "/root/projetos/FastAPIProject"),
-        name: "FastAPIProject",
-        openedAtMs: 2,
-        branch: null,
-      },
-      { path: remoteLocation(wsl, "/root/projetos/datahub-front"), name: "datahub-front", openedAtMs: 1, branch: null },
-      { path: remoteLocation(wsl, "/root/projetos/other"), name: "other", openedAtMs: 0, branch: null },
-    ];
+    recent = [project("first", 2), project("second", 1), project("other", 0)];
     const anchor = createRef<HTMLButtonElement>();
     render(
       <>
@@ -102,39 +58,14 @@ describe("ProjectPopup", () => {
     await screen.findByText("Open Projects");
     const list = screen.getByRole("listbox");
     const text = list.textContent ?? "";
-    expect(text.indexOf("Open Projects")).toBeLessThan(text.indexOf("FastAPIProject"));
-    expect(text.indexOf("datahub-front")).toBeLessThan(text.indexOf("Recent Projects"));
+    expect(text.indexOf("Open Projects")).toBeLessThan(text.indexOf("first"));
+    expect(text.indexOf("second")).toBeLessThan(text.indexOf("Recent Projects"));
     expect(text.indexOf("Recent Projects")).toBeLessThan(text.indexOf("other"));
-    expect(within(list).getAllByText("FastAPIProject")).toHaveLength(1);
-    const remoteRow = within(list).getByText("FastAPIProject").closest('[role="option"]')!;
-    expect(remoteRow.querySelector("[data-remote-badge]")).not.toBeNull();
-    expect(remoteRow.textContent).toContain("Ubuntu-24.04:/root/projetos/FastAPIProject");
-  });
-
-  it("leaves local project avatars and rows free of remote badges", async () => {
-    open = [
-      { name: "same-name", root: "/home/me/same-name", current: false, remote: { kind: "ssh", config: "devbox" } },
-      { name: "same-name", root: "/Users/me/same-name", current: true, remote: null },
-    ];
-    groups = [];
-    recent = [];
-    const anchor = createRef<HTMLButtonElement>();
-    render(
-      <>
-        <button ref={anchor} />
-        <ProjectPopup anchor={anchor} onClose={() => {}} />
-      </>,
-    );
-    await screen.findByText("Open Projects");
-    const rows = screen.getAllByRole("option").filter((r) => r.textContent?.includes("same-name"));
-    expect(rows).toHaveLength(2);
-    expect(rows[0]!.querySelector("[data-remote-badge]")).not.toBeNull();
-    expect(rows[0]!.textContent).toContain("devbox:/home/me/same-name");
-    expect(rows[1]!.querySelector("[data-remote-badge]")).toBeNull();
+    expect(within(list).getAllByText("first")).toHaveLength(1);
   });
 
   it("lists recent projects in recency order regardless of Welcome groups", async () => {
-    open = [{ name: "current", root: "/w/current", current: true, remote: null }];
+    open = [{ name: "current", root: "/w/current", current: true }];
     recent = [project("current", 9), project("example-web", 5), project("loose", 4), project("example-api", 3)];
     groups = [
       { name: "Frontend", paths: ["/w/example-web"], expanded: true },
@@ -160,7 +91,7 @@ describe("ProjectPopup", () => {
   });
 
   it("opens a recent project in a new window with Shift or Ctrl, in this one with Alt", async () => {
-    open = [{ name: "current", root: "/w/current", current: true, remote: null }];
+    open = [{ name: "current", root: "/w/current", current: true }];
     groups = [];
     recent = [project("current", 9), project("example-web", 5)];
     const anchor = createRef<HTMLButtonElement>();
@@ -185,7 +116,7 @@ describe("ProjectPopup", () => {
   });
 
   it("gives the selected recent project the same choice with Enter", async () => {
-    open = [{ name: "current", root: "/w/current", current: true, remote: null }];
+    open = [{ name: "current", root: "/w/current", current: true }];
     groups = [];
     recent = [project("current", 9), project("example-web", 5)];
     const anchor = createRef<HTMLButtonElement>();
@@ -207,16 +138,12 @@ describe("ProjectPopup", () => {
     expect(openRecent).toHaveBeenLastCalledWith(exampleWeb, null);
   });
 
-  it("keeps local and remote projects in a flat recency-ordered list with remote badges", async () => {
-    const sshA = { kind: "ssh", config: "devbox" } as const;
-    const sshB = { kind: "ssh", config: "mbp" } as const;
-    open = [{ name: "openidea_all", root: "/Users/me/git/openidea_all", current: true, remote: null }];
+  it("shows local recents and filters stored remote entries", async () => {
+    open = [{ name: "current", root: "/w/current", current: true }];
     groups = [];
     recent = [
-      { path: remoteLocation(sshA, "/srv/openidea_all"), name: "openidea_all", openedAtMs: 90, branch: null },
+      { path: "ssh://devbox/srv/remote", name: "remote", openedAtMs: 90, branch: null },
       { path: "/Users/me/git/gocommon", name: "gocommon", openedAtMs: 80, branch: "main" },
-      { path: remoteLocation(sshB, "/Users/dev/gocommon"), name: "gocommon", openedAtMs: 70, branch: null },
-      { path: remoteLocation(sshA, "/srv/gocommon"), name: "gocommon", openedAtMs: 60, branch: null },
       { path: "/Users/me/git/superpowers", name: "superpowers", openedAtMs: 50, branch: null },
     ];
     const anchor = createRef<HTMLButtonElement>();
@@ -228,29 +155,10 @@ describe("ProjectPopup", () => {
     );
     await screen.findByText("Recent Projects");
     const list = screen.getByRole("listbox");
-    const text = list.textContent ?? "";
-    const order = [
-      "Open Projects",
-      "Recent Projects",
-      "devbox:/srv/openidea_all",
-      "~/git/gocommon",
-      "mbp:/Users/dev/gocommon",
-      "devbox:/srv/gocommon",
-      "~/git/superpowers",
-    ];
-    expect(order.every((t) => text.includes(t))).toBe(true);
-    expect(order.map((t) => text.indexOf(t))).toEqual([...order.map((t) => text.indexOf(t))].sort((a, b) => a - b));
-    expect(text).not.toContain("Local");
-    const remoteRow = within(list).getByText("devbox:/srv/openidea_all").closest('[role="option"]')!;
-    expect(remoteRow.querySelector("[data-remote-badge]")).not.toBeNull();
-    const localRow = within(list).getByText("~/git/gocommon").closest('[role="option"]')!;
-    expect(localRow.querySelector("[data-remote-badge]")).toBeNull();
-    for (const key of "devbox") fireEvent.keyDown(list, { key });
-    const matches = within(list).getAllByRole("option");
-    expect(matches).toHaveLength(2);
-    for (const row of matches) {
-      expect(row.querySelector("[data-remote-badge]")).not.toBeNull();
-      expect(row.querySelector("mark")?.textContent).toBe("devbox");
-    }
+    expect(list.textContent).toContain("~/git/gocommon");
+    expect(list.textContent).toContain("~/git/superpowers");
+    expect(list.textContent).not.toContain("remote");
+    for (const key of "gocommon") fireEvent.keyDown(list, { key });
+    expect(within(list).getAllByRole("option")).toHaveLength(1);
   });
 });

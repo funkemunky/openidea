@@ -64,11 +64,8 @@ export function hasFileHistory(path: string | null | undefined): boolean {
 
 export async function showCurrentRevision(path: string | null | undefined) {
   if (!path || !hasFileHistory(path)) return;
-  let handle = activeEditor();
-  if (handle?.ctx.path !== path) {
-    await editorService().openFile(path, { focus: true });
-    handle = editorsFor(path)[0] ?? null;
-  }
+  const active = activeEditor();
+  const handle = active?.ctx.path === path ? active : (editorsFor(path)[0] ?? null);
   const cursor = handle ? null : editorService().activeCursor();
   if (!handle && cursor?.path !== path) return;
   const repo = repoOf(path);

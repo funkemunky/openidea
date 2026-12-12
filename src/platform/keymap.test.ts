@@ -1,4 +1,3 @@
-import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   dispatchForwardedKey,
@@ -347,29 +346,35 @@ describe("keymap", () => {
       }
     });
 
-    it("lets passed-on keys run only actions the app registers, by exact id", () => {
-      const root = import.meta.dirname.replace(/[\\/]platform$/, "");
-      const sources: string[] = [];
-      const walk = (dir: string) => {
-        for (const entry of readdirSync(dir, { withFileTypes: true })) {
-          const path = `${dir}/${entry.name}`;
-          if (entry.isDirectory()) {
-            if (entry.name !== "__tests__" && path !== `${root}/platform/keymaps`) walk(path);
-          } else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
-            if (!path.endsWith("/platform/keymap.ts") && !path.endsWith("/bindings.ts")) sources.push(path);
-          }
-        }
-      };
-      walk(root);
-      const text = sources.map((p) => readFileSync(p, "utf8")).join("\n");
-      // Ids registered from a template, e.g. `navigate.gotoBookmark${d}`; a bare `prefix.${…}` proves nothing.
-      const templated = [...text.matchAll(/`([a-z]+\.[A-Za-z]+)\$\{/g)].map((m) => m[1]!);
-      const unregistered = [...FORWARDABLE_ACTIONS].filter(
-        (id) =>
-          !text.includes(`"${id}"`) && !templated.some((prefix) => new RegExp(`^${prefix}[A-Za-z0-9]+$`).test(id)),
-      );
-      expect(sources.length).toBeGreaterThan(100);
-      expect(unregistered).toEqual([]);
+    it("matches forwarded actions by exact id, not a permitted prefix", async () => {
+      const git = vi.fn();
+      const fakeGit = vi.fn();
+      const fakeSave = vi.fn();
+      const disposers = [
+        registerAction({ id: "toolwindow.git", title: "Git", run: git }),
+        registerAction({ id: "toolwindow.git.extra", title: "Other", run: fakeGit }),
+        registerAction({ id: "file.save.extra", title: "Other", run: fakeSave }),
+      ];
+      useKeymap.setState({
+        overrides: {
+          "toolwindow.git": ["Meta+1"],
+          "toolwindow.git.extra": ["Meta+2"],
+          "file.save.extra": ["Meta+3"],
+        },
+      });
+      uninstall = installKeyboardDispatcher(window);
+      const frame = document.body.appendChild(document.createElement("iframe"));
+      try {
+        for (const digit of [1, 2, 3])
+          dispatchForwardedKey(frame, { key: String(digit), code: `Digit${digit}`, metaKey: true });
+        await Promise.resolve();
+        expect(git).toHaveBeenCalledOnce();
+        expect(fakeGit).not.toHaveBeenCalled();
+        expect(fakeSave).not.toHaveBeenCalled();
+      } finally {
+        frame.remove();
+        disposers.forEach((dispose) => dispose());
+      }
     });
 
     it("does not let a key a plugin frame passes on start a chord the user then finishes", async () => {

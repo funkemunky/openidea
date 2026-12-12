@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, ipcCalls, openFromTree, stubDesktop, test } from "./fixtures";
+import { expect, ipcCalls, stubDesktop, test } from "./fixtures";
 
 const ROOT = "/dev/acme-api";
 
@@ -28,7 +28,6 @@ async function expectCount(page: Page, count: number) {
 }
 
 test("Commit Changes renders a PNG and highlights one alpha-only change", async ({ workbench: page }) => {
-  await openFromTree(page, "build.gradle.kts");
   await stubDesktop(page);
   const { head, index: local } = await pngVersions(page);
   const file = "status.png";

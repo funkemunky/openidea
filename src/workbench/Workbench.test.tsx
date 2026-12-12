@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { emitLocalIdeEvent } from "@/platform/ipc";
-import { setLocale } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
 import { ContextMenuHost, hideContextMenu } from "@/ui/Menu";
 import { registerStatusItem, registerToolWindow, type StatusItemContribution } from "./contributions";
@@ -209,27 +208,6 @@ describe("notifications", () => {
     act(() => emitLocalIdeEvent({ type: "notify", level: "info", title: "From backend", body: null }));
     expect(useNotifications.getState().items.map((n) => n.title)).toEqual(["From backend", "LSP still missing"]);
     uninstall();
-  });
-
-  it.each(["en", "zh"])("adds Gradle JVM recovery before translating backend messages (%s)", async (locale) => {
-    await setLocale(locale);
-    const uninstall = installNotifyEvents();
-    try {
-      act(() =>
-        emitLocalIdeEvent({
-          type: "notify",
-          level: "error",
-          title: "jdtls",
-          body: "Can't use Java 27.0.1.0.3 and Gradle 9.7.1 to import Gradle project kotlin-gradle.",
-        }),
-      );
-      const item = useNotifications.getState().items[0]!;
-      expect(item.actions?.map((a) => a.label)).toEqual([locale === "zh" ? "选择 Gradle JVM" : "Choose Gradle JVM"]);
-      expect(item.body).toContain(locale === "zh" ? "下载 JDK" : "Download JDK");
-    } finally {
-      uninstall();
-      await setLocale("en");
-    }
   });
 
   it("the Notifications tool window lists history, marks it read and hides balloons", () => {
@@ -444,6 +422,7 @@ describe("tool window split areas", () => {
       component: () => <div>k8s-explorer</div>,
     });
     loadToolWindowLayout("/max");
+    showToolWindow("project");
     const { container, unmount } = render(<ToolWindowLayout editor={<div>editor-surface</div>} />);
     try {
       act(() => {
@@ -483,6 +462,7 @@ describe("workbench shell", () => {
       openingPath: null,
     });
     loadToolWindowLayout("/old");
+    showToolWindow("project");
     setTabColorOverride("/old", "1");
     setTabColorOverride("/work/new-project", "2");
     const { container, unmount } = render(<Workbench />);
@@ -534,47 +514,6 @@ describe("workbench shell", () => {
     }
   });
 
-  it("shows remote download progress inside the new tab instead of the welcome chrome", async () => {
-    const { useProject } = await import("@/platform/project");
-    const { useRemoteProgress } = await import("@/platform/remote");
-    const { useWindowGroup } = await import("@/platform/windowGroups");
-    const { Workbench } = await import("./Workbench");
-    const location = "ssh://mac@100.89.104.17/Users/mac/repo/idea";
-    useProject.setState({ project: null, opening: true, openingPath: location });
-    useRemoteProgress.setState({
-      location,
-      progress: { stage: "uploading", fraction: 0.68 },
-    });
-    useWindowGroup.setState({
-      tabs: [
-        { label: "main", name: "opengui", root: "/Users/me/opengui", current: false },
-        { label: "project-2", name: "idea", root: location, current: true },
-      ],
-    });
-    const { container, unmount } = render(<Workbench />);
-    try {
-      const opening = container.querySelector<HTMLElement>("[data-project-opening]")!;
-      expect(opening).not.toBeNull();
-      expect(within(opening).queryByText("Welcome to OpenIDEA")).toBeNull();
-      expect(screen.getByText("Welcome to OpenIDEA").closest("[inert]")).not.toBeNull();
-      expect(within(opening).getByRole("status", { name: "Opening idea…" })).toBeVisible();
-      expect(within(opening).getByRole("button", { name: "idea" })).toBeInTheDocument();
-      expect(within(opening).getByRole("tab", { name: "opengui" })).toBeInTheDocument();
-      expect(within(opening).getByRole("tab", { name: /idea/ })).toHaveAttribute("aria-selected", "true");
-      expect(within(opening).getByText("Installing the IDE backend on the host… 68%")).toBeVisible();
-      expect(within(opening).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "68");
-      expect(within(opening).getByText("SSH: mac@100.89.104.17 — /Users/mac/repo/idea")).toBeVisible();
-      fireEvent.click(within(opening).getByRole("button", { name: "Cancel" }));
-      expect(useRemoteProgress.getState()).toEqual({ progress: null, location: null });
-      expect(useProject.getState()).toMatchObject({ opening: false, openingPath: null });
-    } finally {
-      unmount();
-      useProject.setState({ project: null, opening: false, openingPath: null });
-      useRemoteProgress.setState({ progress: null, location: null });
-      useWindowGroup.setState({ tabs: [] });
-    }
-  });
-
   it("keeps project tabs visible if a grouped tab falls back to the welcome view", async () => {
     const { useProject } = await import("@/platform/project");
     const { useWindowGroup } = await import("@/platform/windowGroups");
@@ -596,112 +535,14 @@ describe("workbench shell", () => {
     }
   });
 
-  it("lets the user switch to another project tab while a remote backend is installing", async () => {
-    const { registerActions } = await import("@/platform/actions");
-    const { windowActions } = await import("@/features/app/windows");
-    const { useProject } = await import("@/platform/project");
-    const { useRemoteProgress } = await import("@/platform/remote");
-    const { useWindowGroup } = await import("@/platform/windowGroups");
-    const { Workbench } = await import("./Workbench");
-    const invoke = vi.fn().mockResolvedValue(null);
-    const tauriWindow = window as unknown as { __TAURI_INTERNALS__?: Record<string, unknown> };
-    const previousTauri = tauriWindow.__TAURI_INTERNALS__;
-    tauriWindow.__TAURI_INTERNALS__ = {
-      invoke,
-      metadata: { currentWindow: { label: "project-2" }, currentWebview: { windowLabel: "project-2" } },
-    };
-    const dispose = registerActions(windowActions());
-    const location = "ssh://mac@100.89.104.17/Users/mac/repo/idea";
-    useWindowGroup.setState({
-      tabs: [
-        { label: "main", name: "opengui", root: "/Users/me/opengui", current: false },
-        { label: "project-2", name: "idea", root: location, current: true },
-      ],
-    });
-    useProject.setState({ project: null, opening: true, openingPath: location });
-    useRemoteProgress.setState({ location, progress: { stage: "uploading", fraction: 0.74 } });
-    const { container, unmount } = render(<Workbench />);
-    try {
-      const opening = container.querySelector<HTMLElement>("[data-project-opening]")!;
-      fireEvent.click(within(opening).getByRole("tab", { name: "opengui" }));
-      await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("window_group_select", { label: "main" }, undefined));
-    } finally {
-      unmount();
-      dispose();
-      if (previousTauri === undefined) delete tauriWindow.__TAURI_INTERNALS__;
-      else tauriWindow.__TAURI_INTERNALS__ = previousTauri;
-      useProject.setState({ project: null, opening: false, openingPath: null });
-      useRemoteProgress.setState({ progress: null, location: null });
-      useWindowGroup.setState({ tabs: [] });
-    }
-  });
-
-  it("closes an empty grouped tab when cancelling a remote open, but keeps a window with an open project", async () => {
-    const { useProject } = await import("@/platform/project");
-    const { useRemoteProgress } = await import("@/platform/remote");
-    const { useWindowGroup } = await import("@/platform/windowGroups");
-    const { Workbench } = await import("./Workbench");
-    const invoke = vi.fn().mockResolvedValue(null);
-    const tauriWindow = window as unknown as { __TAURI_INTERNALS__?: Record<string, unknown> };
-    const previousTauri = tauriWindow.__TAURI_INTERNALS__;
-    tauriWindow.__TAURI_INTERNALS__ = {
-      invoke,
-      metadata: { currentWindow: { label: "project-2" }, currentWebview: { windowLabel: "project-2" } },
-    };
-    const location = "ssh://box/srv/idea";
-    useWindowGroup.setState({
-      tabs: [
-        { label: "main", name: "opengui", root: "/Users/me/opengui", current: false },
-        { label: "project-2", name: "idea", root: location, current: true },
-      ],
-    });
-    useProject.setState({ project: null, opening: true, openingPath: location });
-    useRemoteProgress.setState({ location, progress: { stage: "downloading", fraction: 0.4 } });
-    const { container, unmount } = render(<Workbench />);
-    try {
-      fireEvent.click(
-        within(container.querySelector<HTMLElement>("[data-project-opening]")!).getByRole("button", { name: "Cancel" }),
-      );
-      await vi.waitFor(() =>
-        expect(invoke).toHaveBeenCalledWith(
-          "plugin:window|close",
-          expect.objectContaining({ label: "project-2" }),
-          undefined,
-        ),
-      );
-      invoke.mockClear();
-      act(() => {
-        useProject.setState({
-          project: { root: "/Users/me/opengui", name: "opengui", trusted: true, isGit: false, settings: {} },
-          opening: true,
-          openingPath: location,
-        });
-        useRemoteProgress.setState({ location, progress: { stage: "downloading", fraction: 0.4 } });
-      });
-      fireEvent.click(
-        within(container.querySelector<HTMLElement>("[data-project-opening]")!).getByRole("button", { name: "Cancel" }),
-      );
-      await new Promise((r) => setTimeout(r, 0));
-      expect(invoke).not.toHaveBeenCalledWith("plugin:window|close", expect.anything(), expect.anything());
-      expect(useProject.getState().project?.root).toBe("/Users/me/opengui");
-    } finally {
-      unmount();
-      if (previousTauri === undefined) delete tauriWindow.__TAURI_INTERNALS__;
-      else tauriWindow.__TAURI_INTERNALS__ = previousTauri;
-      useProject.setState({ project: null, opening: false, openingPath: null });
-      useRemoteProgress.setState({ progress: null, location: null });
-      useWindowGroup.setState({ tabs: [] });
-    }
-  });
-
   it("renders the welcome view without a project and the frame with one", async () => {
     const { useProject } = await import("@/platform/project");
     const { Workbench } = await import("./Workbench");
-    const C = () => <div>project view</div>;
+    const C = () => <div>commit view</div>;
     const dispose = registerToolWindow({
-      id: "project",
-      title: "Project",
-      icon: "folder",
+      id: "commit",
+      title: "Commit",
+      icon: "commit",
       anchor: "left",
       component: C,
     });
@@ -715,8 +556,8 @@ describe("workbench shell", () => {
     );
     loadToolWindowLayout("/shell");
     expect(await screen.findByText("shell-demo")).toBeInTheDocument();
-    expect(screen.getByText("project view")).toBeInTheDocument();
-    expect(screen.getByText("Search Everywhere", { selector: "dt, dt *" })).toBeInTheDocument();
+    expect(screen.getByText("commit view")).toBeInTheDocument();
+    expect(screen.queryByText("Search Everywhere", { selector: "dt, dt *" })).not.toBeInTheDocument();
     expect(document.documentElement.dataset.theme).toBe("light");
     unmount();
     dispose();

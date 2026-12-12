@@ -146,10 +146,11 @@ describe("terminal link highlights", () => {
   it("builds click ranges in cells and skips the hover underline on highlighted URLs", async () => {
     const term = createTerm();
     await write(term, "访问 https://a.dev src/main.rs:10");
-    const [url, file] = xtermLinksAt(term, 1, () => {})!;
+    const links = xtermLinksAt(term, 1, () => {})!;
+    const [url] = links;
+    expect(links).toHaveLength(1);
     expect(url!.range).toEqual({ start: { x: 6, y: 1 }, end: { x: 18, y: 1 } });
     expect(url!.decorations).toEqual({ underline: false, pointerCursor: true });
-    expect(file!.decorations).toEqual({ underline: true, pointerCursor: true });
     mock.highlightHyperlinks = false;
     expect(xtermLinksAt(term, 1, () => {})![0]!.decorations?.underline).toBe(true);
   });

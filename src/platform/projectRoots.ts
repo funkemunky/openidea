@@ -6,7 +6,6 @@
  */
 import { useMemo } from "react";
 import { create } from "zustand";
-import { call, commands, isTauri, onIdeEvent } from "./ipc";
 import {
   effectiveRoots,
   isTestPath,
@@ -36,67 +35,6 @@ interface RootsState {
 
 export const useProjectRoots = create<RootsState>(() => ({ root: null, detected: [], attached: [] }));
 
-const rootFolders = (folders: readonly { path: string; kind: RootFolder["kind"]; detectedFrom?: string | null }[]) =>
-  folders.map((r) => ({ path: r.path, kind: r.kind, detectedFrom: r.detectedFrom ?? null }));
-
-let generation = 0;
-
-/** Re-reads the detected roots of the open project. */
-export async function loadProjectRoots(): Promise<void> {
-  const root = useProject.getState().project?.root ?? null;
-  const gen = ++generation;
-  if (!root || !isTauri()) {
-    useProjectRoots.setState({ root, detected: [], attached: [] });
-    return;
-  }
-  try {
-    const [roots, members] = await Promise.all([
-      call(commands.projectRoots()),
-      call(commands.projectWorkspaceMembers()).catch(() => []),
-    ]);
-    if (gen !== generation) return;
-    useProjectRoots.setState({
-      root,
-      detected: rootFolders(roots.detected),
-      attached: members.map((m) => ({
-        root: m.root,
-        structure: validateProjectStructure(m.structure),
-        detected: rootFolders(m.detected),
-        ...(m.name ? { name: m.name } : {}),
-      })),
-    });
-  } catch {
-    if (gen === generation) useProjectRoots.setState({ root, detected: [], attached: [] });
-  }
-}
-
-let users = 0;
-let dispose: (() => void) | null = null;
-
-/** Keeps the roots in sync with the open project (reference-counted; returns a disposer). */
-export function initProjectRoots(): () => void {
-  if (users++ === 0) {
-    void loadProjectRoots();
-    const unsubProject = useProject.subscribe((s, prev) => {
-      if (s.project?.root !== prev.project?.root) void loadProjectRoots();
-    });
-    const unsubEvent = onIdeEvent("projectRootsChanged", () => void loadProjectRoots());
-    dispose = () => {
-      unsubProject();
-      unsubEvent();
-    };
-  }
-  let done = false;
-  return () => {
-    if (done) return;
-    done = true;
-    if (--users === 0) {
-      dispose?.();
-      dispose = null;
-    }
-  };
-}
-
 function currentDetected(): RootFolder[] {
   const s = useProjectRoots.getState();
   return s.root === (useProject.getState().project?.root ?? null) ? s.detected : [];
@@ -105,18 +43,6 @@ function currentDetected(): RootFolder[] {
 /** Effective roots right now (non-reactive). */
 export function currentRoots(): RootFolder[] {
   return effectiveRoots(currentDetected(), validateProjectStructure(useProject.getState().settings?.projectStructure));
-}
-
-/** The attached project holding the absolute `path` (outside the open project's folder), if any. */
-export function attachedProjectOf(path: string): AttachedProject | null {
-  const s = useProjectRoots.getState();
-  if (s.root !== (useProject.getState().project?.root ?? null)) return null;
-  return s.attached.find((p) => path === p.root || path.startsWith(`${p.root}/`)) ?? null;
-}
-
-/** Detected roots of the open project right now (non-reactive). */
-export function currentDetectedRoots(): RootFolder[] {
-  return currentDetected();
 }
 
 /** Effective roots (reactive). */

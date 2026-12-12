@@ -11,10 +11,11 @@ import { bindingsFor } from "@/platform/keymap";
 import { activeEditor } from "@/editor/api";
 import { docBackend, type MemoryBackend } from "@/editor/core/backend";
 import { subscribeDiagnostics } from "@/editor/lsp/diagnostics";
-import type { Commit, CompletionItem, CompletionKind, LogQuery } from "@/bindings";
+import type { Commit, LogQuery } from "@/bindings";
 import { openProject } from "@/platform/project";
 import { setInvokeRoute } from "@/platform/tauriCore";
 import { editorService } from "./contributions";
+import { reloadLog } from "@/features/vcs/logStore";
 
 export interface PerfProbe {
   /** Seeds file contents for the in-memory document backend (plain-browser mode). */
@@ -59,11 +60,6 @@ export interface PerfProbe {
     word: string;
   } | null;
   /**
-   * Answers code completion with `items` generated items (a language server's
-   * list); other language server requests report no server. `0` removes it.
-   */
-  fakeCompletion(items: number): void;
-  /**
    * Answers the Git Log with `commits` generated commits (a main line with
    * feature branches merging into it), paged like the backend, each page after
    * `latencyMs` (a `git log` call). `0` commits removes it.
@@ -74,58 +70,6 @@ export interface PerfProbe {
    * the Git reads its blocks make: 40 lines each, every 50th file 1,000 lines.
    */
   openCombinedDiff(files: number): Promise<{ first: string; last: string }>;
-  /** Opens an empty Run console session before streaming starts so UI (e.g. Find) can mount first. */
-  openConsoleSession(mode: "long" | "no-lf"): Promise<string>;
-  /** Streams long-line or no-newline output into a Run console session. */
-  streamConsoleOutput(options: {
-    mode: "long" | "no-lf";
-    count: number;
-    perFrame: number;
-    lineLength?: number;
-    sessionId?: string;
-  }): Promise<{ lines: number; dropped: number }>;
-}
-
-const KINDS: CompletionKind[] = [
-  "method",
-  "function",
-  "field",
-  "variable",
-  "class",
-  "interface",
-  "property",
-  "keyword",
-];
-
-// Completion details as a language server reports them (code, not UI text).
-const RESULT = "Promise<Result<Order>>";
-const qualified = (name: string) => ["com", "acme", name].join(".");
-
-function completionItem(i: number): CompletionItem {
-  const kind = KINDS[i % KINDS.length]!;
-  // Shared prefixes so typing narrows the list gradually, like real symbols.
-  const label = `${["get", "set", "create", "update", "find", "to", "is", "on"][i % 8]}${["Order", "Item", "Customer", "Invoice", "Payment", "Status"][(i >> 3) % 6]}${i}`;
-  return {
-    label,
-    labelDetail: kind === "method" || kind === "function" ? "(id: string, options?: Options)" : null,
-    labelDescription: null,
-    detail: kind === "class" || kind === "interface" ? qualified(label) : RESULT,
-    kind,
-    documentation: null,
-    sortText: String(i).padStart(5, "0"),
-    filterText: null,
-    preselect: false,
-    deprecated: i % 97 === 0,
-    insertText: label,
-    isSnippet: false,
-    replaceRange: null,
-    replaceRangeTab: null,
-    additionalEdits: [],
-    commitCharacters: [],
-    command: null,
-    data: null,
-    server: 1,
-  };
 }
 
 function commit(i: number, count: number): Commit {
@@ -246,21 +190,6 @@ export function installPerfProbe(): () => void {
       const view = activeEditor()?.view;
       return !!view && syntaxParserRunning(view);
     },
-    fakeCompletion(count) {
-      const items = Array.from({ length: count }, (_, i) => completionItem(i));
-      setRoute(
-        "completion",
-        count
-          ? (cmd, args) => {
-              if (cmd === "lsp_completion") return Promise.resolve({ isIncomplete: false, items });
-              if (cmd === "lsp_resolve_completion") return Promise.resolve((args as { item: CompletionItem }).item);
-              if (cmd.startsWith("lsp_"))
-                return Promise.reject({ kind: "unavailable", message: "No language server available" });
-              return null;
-            }
-          : null,
-      );
-    },
     fakeGitLog(count, latencyMs = 0) {
       const commits = Array.from({ length: count }, (_, i) => commit(i, count));
       setRoute(
@@ -276,6 +205,7 @@ export function installPerfProbe(): () => void {
             }
           : null,
       );
+      if (count) void reloadLog();
     },
     async openCombinedDiff(files) {
       const paths = Array.from(
@@ -309,14 +239,6 @@ export function installPerfProbe(): () => void {
         },
       });
       return { first: paths[0] ?? "", last: paths.at(-1) ?? "" };
-    },
-    async openConsoleSession(mode) {
-      const { openSampleConsoleSession } = await import("@/features/run/store");
-      return openSampleConsoleSession(mode);
-    },
-    async streamConsoleOutput(options) {
-      const { startSampleConsoleOutput } = await import("@/features/run/store");
-      return startSampleConsoleOutput(options);
     },
     editorText: (from = 0, to) => activeEditor()?.view.state.doc.sliceString(from, to) ?? null,
     insertAfter(after, text) {

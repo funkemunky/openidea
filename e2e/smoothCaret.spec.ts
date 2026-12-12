@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, openFromTree, test } from "./fixtures";
+import { expect, openChangedFile, test } from "./fixtures";
 
 /** Settings › Editor › General › Appearance › Use smooth caret movement, in the plain-browser store. */
 async function enableSmoothCaret(page: Page) {
@@ -19,10 +19,11 @@ async function enableSmoothCaret(page: Page) {
 /** The primary editor's selection and where its caret is drawn. */
 async function caretState(page: Page) {
   return page.evaluate(async () => {
-    const controllerModule = "/src/editor/core/controller.ts";
-    const { editorController, useEditorStatus } = await import(/* @vite-ignore */ controllerModule);
-    const path = useEditorStatus.getState().status!.path;
-    const view = editorController().manager.get(path)!.primarySlot()!.view!;
+    const view = (
+      document.querySelector(".cm-editor.cm-merge-b .cm-content") as unknown as {
+        cmTile: { view: import("@codemirror/view").EditorView };
+      }
+    ).cmTile.view;
     const layer = view.scrollDOM.querySelector(":scope > .cm-cursorLayer") as HTMLElement;
     const main = view.state.selection.main;
     const head = view.coordsAtPos(main.head);
@@ -40,10 +41,11 @@ async function caretState(page: Page) {
 async function linePoints(page: Page, a: number, b: number) {
   return page.evaluate(
     async ({ a, b }) => {
-      const controllerModule = "/src/editor/core/controller.ts";
-      const { editorController, useEditorStatus } = await import(/* @vite-ignore */ controllerModule);
-      const path = useEditorStatus.getState().status!.path;
-      const view = editorController().manager.get(path)!.primarySlot()!.view!;
+      const view = (
+        document.querySelector(".cm-editor.cm-merge-b .cm-content") as unknown as {
+          cmTile: { view: import("@codemirror/view").EditorView };
+        }
+      ).cmTile.view;
       const line = view.state.doc.line(1);
       const at = (offset: number) => {
         const c = view.coordsAtPos(line.from + offset)!;
@@ -63,10 +65,11 @@ const caretGap = async (page: Page) => {
 /** The CSS animations on the cursor layer; the blink is one of them. */
 const layerAnimations = (page: Page): Promise<{ name: string; state: AnimationPlayState }[]> =>
   page.evaluate(async () => {
-    const controllerModule = "/src/editor/core/controller.ts";
-    const { editorController, useEditorStatus } = await import(/* @vite-ignore */ controllerModule);
-    const path = useEditorStatus.getState().status!.path;
-    const view = editorController().manager.get(path)!.primarySlot()!.view!;
+    const view = (
+      document.querySelector(".cm-editor.cm-merge-b .cm-content") as unknown as {
+        cmTile: { view: import("@codemirror/view").EditorView };
+      }
+    ).cmTile.view;
     const layer = view.scrollDOM.querySelector(".cm-cursorLayer")!;
     return (layer.getAnimations() as Animation[]).map((animation) => ({
       name: (animation as CSSAnimation).animationName,
@@ -81,7 +84,7 @@ const nextFrames = (page: Page) =>
   );
 
 test("smooth caret follows the pointer during a drag and still glides a click", async ({ workbench: page }) => {
-  const editor = await openFromTree(page, "README.md");
+  const editor = await openChangedFile(page, "README.md");
   await enableSmoothCaret(page);
   await expect(editor).toHaveClass(/cm-openidea-caretMotion-gliding/);
   await editor.locator(".cm-content").click();

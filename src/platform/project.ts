@@ -1,5 +1,4 @@
 /** The project open in this window. */
-import { confirmProjectTrust } from "./projectTrust";
 import { create } from "zustand";
 import { setContext } from "./context";
 import { call, commands, type ProjectInfo, type Settings } from "./ipc";
@@ -60,7 +59,6 @@ export function startupLaunchHandled(): Promise<void> {
 }
 
 export async function openProject(path: string): Promise<ProjectInfo> {
-  await confirmProjectTrust(path, "local");
   useProject.setState({ opening: true, openingPath: path });
   try {
     const project = await call(commands.openProject(path));
@@ -77,18 +75,6 @@ export async function openProject(path: string): Promise<ProjectInfo> {
   } finally {
     useProject.setState({ opening: false, openingPath: null });
   }
-}
-
-/** Switches this window to LightEdit for the loose file `path` (kept when already in LightEdit). */
-export async function openLightEdit(path: string): Promise<void> {
-  const settings = await call(commands.lightEditOpen(path));
-  useProject.setState({ project: null, settings, lightEdit: true });
-}
-
-/** Switches this window to LightEdit without a file (File › New File from the welcome screen). */
-export async function openLightEditUntitled(): Promise<void> {
-  const settings = await call(commands.lightEditOpenUntitled());
-  useProject.setState({ project: null, settings, lightEdit: true });
 }
 
 export async function closeProject() {

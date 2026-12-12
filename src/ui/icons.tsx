@@ -21,8 +21,8 @@
  * - Element ids (clip paths) are made unique per instance: WebKit can't resolve
  *   references into `display: none` subtrees, so ids must never be shared.
  */
-import { useId, useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
 import clsx from "clsx";
+import { useId, useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
 import { create } from "zustand";
 import styles from "./icons.module.css";
 
@@ -779,13 +779,6 @@ const SYMBOL_ICONS: Partial<Record<SymbolKind, string>> = {
   text: "fileTypes/text",
 };
 
-const NOT_SYMBOLS: ReadonlySet<string> = new Set(["file", "text"]);
-
-export function isSymbolIcon(name: string): boolean {
-  if (name.startsWith("symbol-")) return true;
-  return Object.hasOwn(SYMBOL_ICONS, name) && !NOT_SYMBOLS.has(name);
-}
-
 export type IconName = BaseName | `symbol-${SymbolKind}`;
 
 export const ICON_NAMES = Object.keys(ICONS) as BaseName[];
@@ -867,11 +860,6 @@ export interface FileIconTheme {
 }
 
 let fileIconTheme: FileIconTheme | null = null;
-
-/** True while an icon theme is applied and its user asked for file icons on JVM source files. */
-export function fileIconsForCode(): boolean {
-  return !!fileIconTheme?.fileIconsForCode;
-}
 
 /** Bumped when the file icon theme changes; file lists subscribe to redraw their icons. */
 export const useFileIconRevision = create<number>(() => 0);
@@ -1424,9 +1412,6 @@ export function setFileIconOverride(resolve: ((fileName: string) => IconName | n
 /** Icons for exact project paths (plugin `decorations.set-file-icon`), newest first: before filename globs. */
 let pathIconProviders: ReadonlyArray<(path: string) => string | null> = [];
 
-/** Icons for particular files (plugin `fileIcons`), newest first: after path providers, before the icon theme's. */
-let fileIconProviders: ReadonlyArray<(fileName: string, path: string | null) => string | null> = [];
-
 /** Bumps the file-icon revision so mounted trees and editor tabs re-resolve icons. */
 export function bumpFileIconRevision() {
   useFileIconRevision.setState((n) => n + 1, true);
@@ -1442,16 +1427,6 @@ export function addPathIconProvider(resolve: (path: string) => string | null): (
   };
 }
 
-/** Adds a file icon provider (an `ext:` or built-in icon name or null); the returned function removes it. */
-export function addFileIconProvider(resolve: (fileName: string, path: string | null) => string | null): () => void {
-  fileIconProviders = [resolve, ...fileIconProviders];
-  bumpFileIconRevision();
-  return () => {
-    fileIconProviders = fileIconProviders.filter((p) => p !== resolve);
-    bumpFileIconRevision();
-  };
-}
-
 /** Picks a file-type icon from a file name. */
 export function fileIconName(fileName: string, path: string | null = null): IconName {
   const custom = iconOverride?.(fileName);
@@ -1462,10 +1437,6 @@ export function fileIconName(fileName: string, path: string | null = null): Icon
       const icon = provide(normalized);
       if (icon && iconPath(icon)) return icon as IconName;
     }
-  }
-  for (const provide of fileIconProviders) {
-    const icon = provide(fileName, path);
-    if (icon && iconPath(icon)) return icon as IconName;
   }
   const themed = fileIconTheme?.file(fileName, path);
   if (themed) return themed as IconName;

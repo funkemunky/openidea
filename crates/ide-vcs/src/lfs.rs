@@ -1,7 +1,7 @@
 //! Git LFS: tracked files still checked out as pointer files, and pulling their content.
 
 use crate::{Repo, cli};
-use ide_core::{CancellationToken, IdeError, IdeResult};
+use ide_core::{CancellationToken, IdeResult};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::ffi::OsStr;
@@ -31,9 +31,6 @@ impl Repo {
 
     pub fn lfs_status(&self, cancel: &CancellationToken) -> IdeResult<LfsStatus> {
         let _scope = self.execution_scope();
-        if !crate::execution_allowed() {
-            return Err(IdeError::unavailable("Git LFS requires a trusted project"));
-        }
         let args = ["-c", "core.quotepath=false", "ls-files", "-z", "--", ":(attr:filter=lfs)"];
         let listed = cli::run_cancellable(self.root(), &args, cancel)?;
         let pointers: Vec<String> = listed
@@ -52,9 +49,6 @@ impl Repo {
     /// first setting up the repository's LFS filters and hooks when no Git config has them.
     pub fn pull_lfs(&self, cancel: &CancellationToken, on_output: &dyn Fn(String)) -> IdeResult<()> {
         let _scope = self.execution_scope();
-        if !crate::execution_allowed() {
-            return Err(IdeError::unavailable("Git LFS requires a trusted project"));
-        }
         // git-lfs prints progress only to a terminal.
         let env = [("GIT_LFS_FORCE_PROGRESS", OsStr::new("1"))];
         if self.config_get("filter.lfs.process")?.is_none() {

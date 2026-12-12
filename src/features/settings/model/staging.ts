@@ -10,8 +10,6 @@ import { call, commands, isTauri, type Settings } from "@/platform/ipc";
 import { loadSettings, useProject } from "@/platform/project";
 import { lastSettingsPage, rememberSettingsPage } from "./lastPage";
 import { deepEqual, getAt, putAt, setAt, validateSettings, type ValidSettings } from "./schema";
-import { createWebDescriptors } from "@/platform/projectFacets";
-import { validateProjectStructure } from "@/platform/languageSettings";
 
 export type Scope = "global" | "project";
 
@@ -31,41 +29,8 @@ interface ExternalChange {
   apply(): Promise<unknown>;
 }
 
-export type ProjectStructureSection =
-  | "project"
-  | "modules"
-  | "dependencies"
-  | "libraries"
-  | "facets"
-  | "artifacts"
-  | "sdks";
-
-const PROJECT_STRUCTURE_SECTIONS: readonly ProjectStructureSection[] = [
-  "project",
-  "modules",
-  "dependencies",
-  "libraries",
-  "facets",
-  "artifacts",
-  "sdks",
-];
-
-function parseProjectStructureSection(raw?: string): ProjectStructureSection {
-  if (!raw) return "project";
-  const clean = raw.replace(/^projectStructure\./, "").trim() as ProjectStructureSection;
-  return PROJECT_STRUCTURE_SECTIONS.includes(clean) ? clean : "project";
-}
-
 export interface SettingsDialogState {
   open: boolean;
-  projectStructureOpen: boolean;
-  projectStructureSection: ProjectStructureSection;
-  projectStructureQuery: string;
-  /**
-   * Project-relative path (`/`-separated, `""` for the project folder) Modules should select
-   * the module of, set by Open Module Settings; null keeps the page's own selection.
-   */
-  projectStructureModule: string | null;
   pageId: string;
   /** What the page should select when opened as `page#focus` (an inspection id). */
   focus: string | null;
@@ -77,8 +42,6 @@ export interface SettingsDialogState {
   /** "Settings for New Projects": every page edits the global layer. */
   newProjects: boolean;
   staged: Record<string, StagedChange>;
-  /** SSH credentials stay outside settings JSON until Apply / OK. */
-  stagedSecrets: Record<string, string>;
   stagedExternal: Record<string, ExternalChange>;
   /** Values written outside settings JSON since opening the dialog. */
   externalApplied: Record<string, unknown>;
@@ -97,14 +60,9 @@ export interface SettingsDialogState {
 }
 
 export const DEFAULT_PAGE = "appearance";
-export const SSH_SETTINGS_PAGE = "tools.sshConfigurations";
 
 export const useSettingsDialog = create<SettingsDialogState>(() => ({
   open: false,
-  projectStructureOpen: false,
-  projectStructureSection: "project",
-  projectStructureQuery: "",
-  projectStructureModule: null,
   pageId: DEFAULT_PAGE,
   focus: null,
   query: "",
@@ -112,7 +70,6 @@ export const useSettingsDialog = create<SettingsDialogState>(() => ({
   globalBase: validateSettings(undefined),
   newProjects: false,
   staged: {},
-  stagedSecrets: {},
   stagedExternal: {},
   externalApplied: {},
   scopes: {},
@@ -154,7 +111,6 @@ export function openSettings(pageId?: string, opts: { newProjects?: boolean; glo
   const target = splitPageTarget(pageId ?? (newProjects ? s.pageId : (lastSettingsPage() ?? s.pageId)));
   useSettingsDialog.setState({
     open: true,
-    projectStructureOpen: false,
     pageId: target.pageId,
     focus: target.focus,
     query: "",
@@ -162,7 +118,6 @@ export function openSettings(pageId?: string, opts: { newProjects?: boolean; glo
     globalBase: opts.globalBase ?? base,
     newProjects,
     staged: {},
-    stagedSecrets: {},
     stagedExternal: {},
     externalApplied: {},
     history: { stack: [target.pageId], index: 0 },
@@ -174,78 +129,12 @@ export function openSettings(pageId?: string, opts: { newProjects?: boolean; glo
   if (!opts.globalBase) void loadGlobalBase();
 }
 
-export function openProjectStructure(section?: string, module: string | null = null) {
-  if (useSettingsDialog.getState().projectStructureOpen) {
-    if (section) {
-      useSettingsDialog.setState({
-        projectStructureSection: parseProjectStructureSection(section),
-        projectStructureQuery: "",
-      });
-    }
-    if (module !== null) useSettingsDialog.setState({ projectStructureModule: module });
-    return;
-  }
-  const base = validateSettings(useProject.getState().settings);
-  useSettingsDialog.setState({
-    open: false,
-    projectStructureOpen: true,
-    projectStructureSection: parseProjectStructureSection(section),
-    projectStructureQuery: "",
-    projectStructureModule: module,
-    base,
-    globalBase: base,
-    newProjects: false,
-    staged: {},
-    stagedSecrets: {},
-    stagedExternal: {},
-    externalApplied: {},
-    saving: false,
-    error: null,
-  });
-  setContext("settingsOpen", false);
-  void loadGlobalBase();
-}
-
-/**
- * IDEA's Open Module Settings: Project Structure › Modules showing the module that holds
- * `path` (absolute, inside the project); without one, the page's own selection.
- */
-export function openModuleSettings(path?: string) {
-  const root = useProject.getState().project?.root;
-  let rel: string | null = null;
-  if (path && root) {
-    const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
-    const [r, p] = [norm(root), norm(path)];
-    if (p === r) rel = "";
-    else if (p.startsWith(`${r}/`)) rel = p.slice(r.length + 1);
-  }
-  openProjectStructure("modules", rel);
-}
-
-export function closeProjectStructure() {
-  useSettingsDialog.setState({
-    projectStructureOpen: false,
-    projectStructureQuery: "",
-    projectStructureModule: null,
-    staged: {},
-    stagedSecrets: {},
-    stagedExternal: {},
-    externalApplied: {},
-    error: null,
-    saving: false,
-  });
-}
-
-export function selectProjectStructureSection(section: ProjectStructureSection) {
-  useSettingsDialog.setState({ projectStructureSection: section });
-}
-
 /** With a project open the effective settings include its values; the Global scope shows the global layer. */
 async function loadGlobalBase() {
   if (!isTauri() || !useProject.getState().project) return;
   try {
     const globalBase = validateSettings(await commands.settingsGetGlobal());
-    useSettingsDialog.setState((s) => (s.open || s.projectStructureOpen ? { globalBase } : {}));
+    useSettingsDialog.setState((s) => (s.open ? { globalBase } : {}));
   } catch (e) {
     console.warn("cannot load global settings", e);
   }
@@ -253,7 +142,7 @@ async function loadGlobalBase() {
 
 export function rebaseSettings(globalBase?: ValidSettings) {
   const base = validateSettings(useProject.getState().settings);
-  useSettingsDialog.setState((s) => (s.open || s.projectStructureOpen ? { base, globalBase: globalBase ?? base } : {}));
+  useSettingsDialog.setState((s) => (s.open ? { base, globalBase: globalBase ?? base } : {}));
   if (!globalBase) void loadGlobalBase();
 }
 
@@ -272,7 +161,6 @@ export function closeSettings() {
   useSettingsDialog.setState({
     open: false,
     staged: {},
-    stagedSecrets: {},
     stagedExternal: {},
     externalApplied: {},
     error: null,
@@ -451,16 +339,6 @@ export function stage(page: string, scope: Scope, key: string, value: unknown) {
   });
 }
 
-/** An empty field leaves the stored credential unchanged. */
-export function stageSshSecret(id: string, value: string) {
-  useSettingsDialog.setState((s) => {
-    const stagedSecrets = { ...s.stagedSecrets };
-    if (value) stagedSecrets[id] = value;
-    else delete stagedSecrets[id];
-    return { stagedSecrets, error: null };
-  });
-}
-
 export const externalKey = (page: string, key: string) => `${page}|${key}`;
 
 export function stageExternal<T>(page: string, key: string, value: T, base: T, apply: (value: T) => Promise<T>) {
@@ -478,7 +356,6 @@ export function stageExternal<T>(page: string, key: string, value: T, base: T, a
 export function resetPage(page: string) {
   useSettingsDialog.setState((s) => ({
     staged: Object.fromEntries(Object.entries(s.staged).filter(([, c]) => c.page !== page)),
-    stagedSecrets: page === SSH_SETTINGS_PAGE ? {} : s.stagedSecrets,
     stagedExternal: Object.fromEntries(Object.entries(s.stagedExternal).filter(([, c]) => c.page !== page)),
     error: null,
   }));
@@ -493,7 +370,6 @@ export function pendingChanges(s: Bases & Pick<SettingsDialogState, "staged">): 
 
 export interface PersistDeps {
   set(scope: Scope, key: string, json: string): Promise<Settings>;
-  setSecret(id: string, secret: string, save: boolean): Promise<void>;
   /** Re-reads effective settings into `useProject`. */
   reload(): Promise<void>;
   /** Without a backend (plain browser) changes apply to the session only. */
@@ -502,7 +378,6 @@ export interface PersistDeps {
 
 const defaultDeps = (): PersistDeps => ({
   set: (scope, key, json) => call(commands.settingsSet(scope, key, json)),
-  setSecret: (id, secret, save) => commands.sshSetSecret(id, secret, save),
   reload: loadSettings,
   backend: isTauri(),
 });
@@ -549,26 +424,9 @@ export async function applySettings(deps: PersistDeps = defaultDeps()): Promise<
   const initial = useSettingsDialog.getState();
   if (initial.saving) return false;
   const changes = pendingChanges(initial);
-  const secrets = Object.entries(initial.stagedSecrets);
   const external = Object.entries(initial.stagedExternal);
-  if (!changes.length && !secrets.length && !external.length) return true;
+  if (!changes.length && !external.length) return true;
   useSettingsDialog.setState({ saving: true, error: null });
-  const root = useProject.getState().project?.root;
-  if (
-    deps.backend &&
-    root &&
-    changes.some(
-      (c) => c.scope === "project" && (c.key === "projectStructure" || c.key.startsWith("projectStructure.facets")),
-    )
-  ) {
-    try {
-      const ps = validateProjectStructure(stagedValue(initial, "project", "projectStructure"));
-      await createWebDescriptors(root, ps.facets);
-    } catch (e) {
-      useSettingsDialog.setState({ saving: false, error: e instanceof Error ? e.message : String(e) });
-      return false;
-    }
-  }
   const result = await persistChanges(changes, deps);
   const { written } = result;
   let { error } = result;
@@ -587,28 +445,6 @@ export async function applySettings(deps: PersistDeps = defaultDeps()): Promise<
     ),
   }));
   await loadGlobalBase();
-  if (!error) {
-    for (const [id, secret] of secrets) {
-      const current = useSettingsDialog.getState();
-      const config = current.globalBase.ssh.configs.find((c) => c.id === id);
-      // A removed configuration or discarded credential must never be written.
-      if (current.stagedSecrets[id] !== secret) continue;
-      try {
-        if (config && config.auth !== "openSsh" && deps.backend) {
-          // oxlint-disable-next-line no-await-in-loop -- staged secrets are re-read from live state each iteration; the first failure stops the loop
-          await deps.setSecret(id, secret, config.saveSecret);
-        }
-        useSettingsDialog.setState((s) => {
-          const stagedSecrets = { ...s.stagedSecrets };
-          if (stagedSecrets[id] === secret) delete stagedSecrets[id];
-          return { stagedSecrets };
-        });
-      } catch (e) {
-        error = `SSH secret: ${e instanceof Error ? e.message : String(e)}`;
-        break;
-      }
-    }
-  }
   if (!error) {
     for (const [id, change] of external) {
       if (useSettingsDialog.getState().stagedExternal[id] !== change) continue;

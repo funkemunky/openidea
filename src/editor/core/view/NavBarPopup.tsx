@@ -1,3 +1,4 @@
+import type { OutlineItem } from "@/editor/core/outlineTypes";
 /**
  * Jump to Navigation Bar (⌘↑): IDEA's floating navigation bar over the
  * editor. ←/→ move between segments, ↓ / Enter open the segment's children
@@ -8,7 +9,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Keyb
 import clsx from "clsx";
 import { create } from "zustand";
 import { executeAction } from "@/platform/actions";
-import { call, commands, isTauri, type OutlineItem } from "@/platform/ipc";
+import { call, commands, isTauri } from "@/platform/ipc";
 import { projectFolder, useProject } from "@/platform/project";
 import { useProjectViewLead } from "@/workbench/contributions";
 import { HighlightedText, Icon, listNavigate, Popup, revealHorizontally, revealVertically, T } from "@/ui";

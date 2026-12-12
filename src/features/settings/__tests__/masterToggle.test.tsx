@@ -15,7 +15,7 @@ const PAGE: PageSpec = {
   id: "test.masterToggle",
   title: "Master toggle",
   order: 0,
-  master: { key: "vcs.git.enabled", label: "Enable Git integration", scope: "global" },
+  master: { key: "editor.softWrap", label: "Enable options", scope: "global" },
   sections: [
     { options: [{ kind: "text", key: "editor.fontFamily", label: "Family" }] },
     {
@@ -30,7 +30,10 @@ const PAGE: PageSpec = {
 const PAGE_CONTEXT = { pageId: PAGE.id, scope: "project" } as const;
 
 function renderPage(enabled: boolean) {
-  const settings = { ...structuredClone(DEFAULT_SETTINGS), vcs: { git: { enabled } } } as typeof DEFAULT_SETTINGS;
+  const settings = {
+    ...structuredClone(DEFAULT_SETTINGS),
+    editor: { ...DEFAULT_SETTINGS.editor, softWrap: enabled },
+  } as typeof DEFAULT_SETTINGS;
   useProject.setState({ settings, project: null });
   openSettings(PAGE.id);
   render(
@@ -49,7 +52,7 @@ const gated = () => [
 describe("a page's master checkbox", () => {
   it("disables every option below it while it is unchecked, and enables them once it is checked", () => {
     renderPage(false);
-    const master = screen.getByRole("checkbox", { name: "Enable Git integration" });
+    const master = screen.getByRole("checkbox", { name: "Enable options" });
     expect(master).toBeEnabled();
     expect(master).not.toBeChecked();
     for (const control of gated()) {
@@ -65,13 +68,13 @@ describe("a page's master checkbox", () => {
 
   it("leaves the options enabled while it is checked", () => {
     renderPage(true);
-    expect(screen.getByRole("checkbox", { name: "Enable Git integration" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Enable options" })).toBeChecked();
     for (const control of gated()) expect(control).toBeEnabled();
   });
 
-  it("switches the Git page and is found by search", () => {
+  it("keeps Git settings available without an integration toggle", () => {
     const git = VCS_PAGES.find((p) => p.id === "vcs.git")!;
-    expect(git.master).toMatchObject({ key: "vcs.git.enabled", label: "Enable Git integration", scope: "global" });
-    expect(pageLabels(git.id)).toContain("Enable Git integration");
+    expect(git.master).toBeUndefined();
+    expect(pageLabels(git.id)).not.toContain("Enable Git integration");
   });
 });

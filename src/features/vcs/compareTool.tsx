@@ -26,7 +26,6 @@ import {
   type Revision,
   type ScopedComparison,
 } from "./operations";
-import { repositoryPath } from "./repositoryPaths";
 import styles from "./common.module.css";
 
 /** One comparison open in the tool window: IDEA's closable tab of the VCS changes view. */
@@ -201,10 +200,6 @@ export function CompareToolWindow() {
     filesRef.current = [];
   }, [active?.id]);
   if (!active) return null;
-  const jumpToSource = () => {
-    if (!current || current.kind === "deleted") return;
-    void maybeEditorService()?.openFile(repositoryPath(current.root, current.path), { focus: true });
-  };
   // Against the working tree only: the selected file takes its content from the compared revision.
   const getFile = async () => {
     if (!current || !(await getFilesFromRevision(comparisonRevisionFiles(current)))) return;
@@ -276,9 +271,6 @@ export function CompareToolWindow() {
         }}
       />
       <div className={styles.compareToolbar}>
-        <Button size="small" onClick={jumpToSource} disabled={!current || current.kind === "deleted"}>
-          Jump to Source
-        </Button>
         {!active.to && (
           <Button size="small" onClick={() => void getFile()} disabled={!current}>
             Get

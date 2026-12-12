@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createEmbeddedTerminal } from "./embedded";
-import { installTerminalKeys } from "./keys";
 import { installKeyboardDispatcher, useKeymap } from "@/platform/keymap";
 import { registerAction } from "@/platform/actions";
 import { usePlatform } from "@/platform/platformInfo";
@@ -61,7 +60,12 @@ vi.mock("@xterm/xterm", () => ({
   },
 }));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class {} }));
-vi.mock("./session", () => ({ fontFor: () => ({}), LINK_HANDLER: {}, openExternal: vi.fn(), openFileLink: vi.fn() }));
+vi.mock("./embeddedSupport", () => ({
+  fontFor: () => ({}),
+  LINK_HANDLER: {},
+  openExternal: vi.fn(),
+  openFileLink: vi.fn(),
+}));
 vi.mock("./theme", () => ({
   readTerminalTheme: () => ({}),
   readLinkColor: () => "#000000",
@@ -129,6 +133,20 @@ it("paces Run console output by Max FPS (#5897)", () => {
   }
 });
 
+it("refreshes the sign-in terminal when the theme changes", async () => {
+  const theme = await import("./theme");
+  const readTheme = vi.spyOn(theme, "readTerminalTheme");
+  const term = createEmbeddedTerminal(document.createElement("div"), { onData() {}, onResize() {} });
+  try {
+    readTheme.mockClear();
+    document.documentElement.setAttribute("data-color-theme", "test-theme");
+    await vi.waitFor(() => expect(readTheme).toHaveBeenCalled());
+  } finally {
+    term.dispose();
+    document.documentElement.removeAttribute("data-color-theme");
+  }
+});
+
 it("copies embedded Run terminal selections before xterm can send Ctrl+C", () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
@@ -139,7 +157,6 @@ it("copies embedded Run terminal selections before xterm can send Ctrl+C", () =>
   const globalCopy = vi.fn();
   const disposeAction = registerAction({ id: "edit.copy", title: "Copy", run: globalCopy });
   useKeymap.setState({ preset: "intellij-windows", overrides: {} });
-  const disposeKeys = installTerminalKeys();
   const disposeDispatcher = installKeyboardDispatcher();
   const shell = vi.fn();
   host.addEventListener("keydown", (event) => {
@@ -170,7 +187,6 @@ it("copies embedded Run terminal selections before xterm can send Ctrl+C", () =>
     expect(globalCopy).not.toHaveBeenCalled();
   } finally {
     disposeDispatcher();
-    disposeKeys();
     disposeAction();
     term.dispose();
   }

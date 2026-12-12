@@ -17,16 +17,8 @@ pub struct AppState {
     pub startup: Startup,
     pub updates: crate::updates::Updates,
     pub recent: RecentProjects,
-    /// Plugins (`ide_host::plugins`), shared by all windows.
-    pub plugins: Arc<ide_host::plugins::PluginHost>,
     /// Credential prompts of `ssh` / `git` child processes (`None` if it failed to start).
     pub askpass: Option<ide_ssh::askpass::AskpassServer>,
-    /// Remote development connections, by window label.
-    pub remote_dev: crate::remote_dev::Connections,
-    /// Phones paired with this desktop, and their connections.
-    pub mobile: Arc<crate::mobile::Mobile>,
-    /// Built-in loopback HTTP `/api/file/<path>:<line>` server.
-    pub built_in_server: crate::built_in_server::BuiltInServer,
     /// Broadcasts to every window.
     pub sink: SharedSink,
 }
@@ -57,14 +49,7 @@ impl AppState {
         let process_to_main = ide_workspace::process::before_main();
         let process_to_setup = ide_workspace::process::process_age();
         let started = std::time::Instant::now();
-        // Grammar set-up is not needed for the first paint: build it off the main thread.
         let syntax: Arc<OnceLock<Arc<Syntax>>> = Arc::default();
-        {
-            let syntax = syntax.clone();
-            std::thread::Builder::new().name("openidea-syntax-init".into()).spawn(move || {
-                syntax.get_or_init(|| Arc::new(Syntax::new()));
-            })?;
-        }
         // `OPENIDEA_CONFIG_DIR` / `OPENIDEA_DATA_DIR` move these; an unusable value fails the start.
         let config_dir = ide_host::data_dirs::config_dir(&app.config().identifier)?;
         let data_dir = ide_host::data_dirs::data_dir(&app.config().identifier)?;
@@ -99,8 +84,6 @@ impl AppState {
         let languages = Arc::new(LanguageRegistry::load(Some(&config_dir.join("languages")))?);
         let sink_app = app.clone();
         let sink_runtime = runtime.clone();
-        let mobile = Arc::new(crate::mobile::Mobile::new(&config_dir, &data_dir));
-        let sink_mobile = mobile.clone();
         let host = Arc::new(
             Host::new(ide_host::HostConfig {
                 config_dir: config_dir.clone(),
@@ -109,9 +92,6 @@ impl AppState {
                 languages: languages.clone(),
                 syntax,
                 sink_for: Box::new(move |window| {
-                    if let Some(sink) = sink_mobile.sink(window) {
-                        return sink;
-                    }
                     coalescing_sink(
                         Arc::new(TauriSink { app: sink_app.clone(), window: Some(window.to_owned()) }),
                         sink_runtime.clone(),
@@ -119,31 +99,15 @@ impl AppState {
                 }),
                 owner: Self::owner_window,
                 runtime,
-                project_environment: false,
             })
-            .with_local_desktop()
-            .with_local_database_tunnels()
-            .with_subversion(true)
             .with_global_sink(global_sink.clone()),
         );
-        let announce = global_sink.clone();
-        host.set_background_projects_observer(Arc::new(move || announce.emit(IdeEvent::McpBackgroundProjectsChanged)));
-        host.start_background_sweeper();
-        host.automations.start(&host);
         let askpass = start_askpass(&app);
-        if let Some(server) = &askpass {
-            // An encrypted SSH key's passphrase is asked for in the same dialog as `ssh`'s.
-            host.ssh.set_auth_prompt(server.prompter());
-        }
         Ok(Self {
             recent: RecentProjects::load(&config_dir),
             updates: Default::default(),
             askpass,
             sink: global_sink,
-            plugins: crate::commands::plugin::create_host(&app, &data_dir, &host)?,
-            remote_dev: crate::remote_dev::Connections::default(),
-            mobile,
-            built_in_server: crate::built_in_server::BuiltInServer::default(),
             host,
             startup: Startup {
                 process_to_main,
@@ -180,9 +144,6 @@ impl AppState {
     pub fn open_project(&self, window: &str, root: &Path) -> IdeResult<Arc<Project>> {
         let project = self.host.open_project(window, root)?;
         self.record_project(&project)?;
-        // Drop the remote connection only once the local project is actually open.
-        // A failed open leaves the window on the host it is still routing to.
-        self.remote_dev.disconnect(window);
         Ok(project)
     }
 
@@ -192,30 +153,11 @@ impl AppState {
         Ok(())
     }
 
-    /// Opens `window` for editing the loose file `file` (LightEdit); not a recent project.
-    pub fn open_light(&self, window: &str, file: &Path) -> IdeResult<Arc<Project>> {
-        let project = self.host.open_light(window, file)?;
-        self.remote_dev.disconnect(window);
-        Ok(project)
-    }
-
-    /// LightEdit without a file (File › New File from a welcome window).
-    pub fn open_light_empty(&self, window: &str) -> IdeResult<Arc<Project>> {
-        let project = self.host.open_light_empty(window)?;
-        self.remote_dev.disconnect(window);
-        Ok(project)
-    }
-
     /// Called on the event-loop thread (window destruction, the `close_project`
     /// command), so it must not wait for the project's workers to shut down.
     pub fn close_project(&self, window: &str) {
-        self.close_project_with(window, ide_agent::AgentShutdownReason::WindowClose);
-    }
-
-    pub fn close_project_with(&self, window: &str, reason: ide_agent::AgentShutdownReason) {
         crate::system_notifications::clear_window(window);
-        self.remote_dev.disconnect(window);
-        self.host.close_project_detached_with(window, reason);
+        self.host.close_project_detached(window);
     }
 }
 

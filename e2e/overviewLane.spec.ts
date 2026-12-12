@@ -1,10 +1,10 @@
-import { expect, openFromTree, test } from "./fixtures";
+import { expect, openChangedFile, test } from "./fixtures";
 
 // Headless Chromium hides scrollbars by default; this test drags one.
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
 
 test("the scrollbar thumb drags even where overview marks cover it (#752)", async ({ workbench: page }) => {
-  const editor = await openFromTree(page, "build.gradle.kts");
+  const editor = await openChangedFile(page, "build.gradle.kts");
   await editor.locator(".cm-content").click();
   await page.keyboard.press("Meta+a");
   await page.keyboard.insertText(Array.from({ length: 400 }, (_, i) => `val mark${i} = ${i}`).join("\n"));
@@ -30,7 +30,7 @@ test("the scrollbar thumb drags even where overview marks cover it (#752)", asyn
 });
 
 test("the scrollbar thumb shows over a mark the height of the lane (#1014)", async ({ workbench: page }) => {
-  const editor = await openFromTree(page, "build.gradle.kts");
+  const editor = await openChangedFile(page, "build.gradle.kts");
   await editor.locator(".cm-content").click();
   await page.keyboard.press("Meta+a");
   await page.keyboard.insertText(Array.from({ length: 400 }, (_, i) => `val mark${i} = ${i}`).join("\n"));

@@ -5,7 +5,6 @@
  * a terminal feeds its process).
  */
 import { writeClipboardText } from "@/platform/clipboard";
-import { noteCopySource } from "@/platform/clipboardSource";
 import { installTerminalDrop } from "./drop";
 import { installDomRowCache } from "./domRowCache";
 import { installTerminalPaste, pasteIntoTerminal } from "./paste";
@@ -16,32 +15,36 @@ import "@xterm/xterm/css/xterm.css";
 import "./xtermInput.css";
 import type { EmbeddedTerminal, EmbeddedTerminalOptions } from "@/workbench/contributions";
 import { isImeKey } from "@/platform/ime";
-import { terminalKeyAction } from "./keys";
-import { useProject } from "@/platform/project";
+import { registerKeyClaim } from "@/platform/keymap";
+import { terminalKeyAction } from "./embeddedKeys";
 import { usePlatform } from "@/platform/platformInfo";
 import { workflowSettings } from "@/platform/workflowSettings";
 import { OutputGate } from "./outputGate";
 import { fitScheduler, settledResize } from "./fit";
 import { watchWindowsPty, windowsPtyOptions } from "./windowsPty";
-import { LINK_HANDLER, fontFor, openExternal, openFileLink } from "./session";
+import { LINK_HANDLER, fontFor, openExternal } from "./embeddedSupport";
 import { MIN_CONTRAST_RATIO, readLinkColor, readTerminalTheme, remeasureWhenFontsLoad } from "./theme";
 import { installLinkHighlights, xtermLinksAt, type LinkHighlightController } from "./linkHighlights";
-import { installModifierPathLinks, type ModifierPathLinksController } from "./pathLinks";
 import { createXterm } from "./xterm";
 
-const live = new Map<Terminal, { links: LinkHighlightController; paths: ModifierPathLinksController }>();
+const live = new Map<Terminal, { links: LinkHighlightController }>();
 
 /** Follows a theme change (called with the terminal sessions' own update). */
 export function applyThemeToEmbedded() {
   const theme = readTerminalTheme();
-  for (const [t, { links, paths }] of live) {
+  for (const [t, { links }] of live) {
     t.options.theme = theme;
     links.refresh();
-    paths.refresh();
   }
 }
 
 export function createEmbeddedTerminal(host: HTMLElement, opts: EmbeddedTerminalOptions): EmbeddedTerminal {
+  const releaseCopyClaim = registerKeyClaim(
+    (event, stroke) =>
+      event.target instanceof Node &&
+      host.contains(event.target) &&
+      ["Ctrl+C", "Ctrl+Insert", "Ctrl+Shift+C", "Meta+C"].includes(stroke),
+  );
   const settings = workflowSettings().terminal;
   const font = fontFor(settings);
   const term = createXterm({
@@ -75,7 +78,6 @@ export function createEmbeddedTerminal(host: HTMLElement, opts: EmbeddedTerminal
     } else if (action.kind === "copy") {
       if (e.type === "keydown") {
         const text = term.getSelection();
-        noteCopySource(text, { kind: "terminal", title: "Terminal" });
         void writeClipboardText(text).catch(() => undefined);
       }
     } else if (action.kind === "paste") {
@@ -90,11 +92,15 @@ export function createEmbeddedTerminal(host: HTMLElement, opts: EmbeddedTerminal
   const fit = new FitAddon();
   term.loadAddon(fit);
   const linkHighlights = installLinkHighlights(term, readLinkColor);
-  const pathLinks = installModifierPathLinks(term, host, {
-    cwd: () => opts.cwd ?? useProject.getState().project?.root ?? "",
-    color: readLinkColor,
+  live.set(term, { links: linkHighlights });
+  const themeObserver = new MutationObserver(() => {
+    term.options.theme = readTerminalTheme();
+    linkHighlights.refresh();
   });
-  live.set(term, { links: linkHighlights, paths: pathLinks });
+  themeObserver.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme", "data-color-theme", "data-contrast"],
+  });
   let lastSize = { cols: term.cols, rows: term.rows };
   const processResize = settledResize((cols, rows) => {
     if (cols === lastSize.cols && rows === lastSize.rows) return;
@@ -111,7 +117,6 @@ export function createEmbeddedTerminal(host: HTMLElement, opts: EmbeddedTerminal
           xtermLinksAt(term, y, (l, event) => {
             event.preventDefault();
             if (l.kind === "url") void openExternal(l.url);
-            else void openFileLink(l, opts.cwd ?? useProject.getState().project?.root ?? "");
           }),
         );
       },
@@ -166,12 +171,13 @@ export function createEmbeddedTerminal(host: HTMLElement, opts: EmbeddedTerminal
       fitter.cancel();
       processResize.cancel();
       observer.disconnect();
+      themeObserver.disconnect();
+      releaseCopyClaim();
       removePaste();
       removeDrop();
       for (const d of disposables) d.dispose();
       const controllers = live.get(term);
       controllers?.links.dispose();
-      controllers?.paths.dispose();
       live.delete(term);
       term.dispose();
     },

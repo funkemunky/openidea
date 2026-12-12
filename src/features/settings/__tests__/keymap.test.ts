@@ -41,25 +41,6 @@ import {
 import { buildKeymapTree, keymapJson, keymapSearchLabels } from "../keymap/KeymapPage";
 import { groupPath } from "../keymap/groups";
 import { registerEditorActions } from "@/editor/core/actions";
-import { registerLspActions } from "@/editor/lsp/actions";
-import { matchActions } from "@/features/search/everywhere/model";
-import { _resetI18nForTests, setLocale } from "@/platform/i18n";
-
-it("finds the translated declaration action by 声明 and its English title", async () => {
-  const dispose = registerLspActions();
-  try {
-    await setLocale("zh");
-    for (const query of ["声明", "Go to Declaration or Usages"]) {
-      const tree = buildKeymapTree(allActions(), { preset: "intellij-macos", overrides: {} }, query, "");
-      const titles = (nodes: typeof tree): string[] =>
-        nodes.flatMap((node) => (node.kind === "group" ? titles(node.children) : [node.action.title]));
-      expect(titles(tree)).toContain("转到声明或用法");
-    }
-  } finally {
-    dispose();
-    _resetI18nForTests();
-  }
-});
 
 describe("keymapJson", () => {
   it("exports the keymap's name, base preset and every bound action", () => {
@@ -264,7 +245,6 @@ describe("shortcut search", () => {
         ["editor.addOrRemoveCaret", "Add or Remove Caret"],
         ["editor.createRectangularSelectionOnMouseDrag", "Create Rectangular Selection on Mouse Drag"],
       ] as const) {
-        expect(matchActions(allActions(), title, { isEnabled: () => true, recent: [id] })).toEqual([]);
         const variants: KeymapDraft["overrides"][] = [{}, { [id]: ["Alt+Button1"] }, { [id]: [] }];
         for (const overrides of variants) {
           useKeymap.setState({ preset, overrides });
@@ -276,19 +256,6 @@ describe("shortcut search", () => {
       }
     } finally {
       useKeymap.setState(originalKeymap);
-      dispose();
-    }
-  });
-
-  it("finds the identifier case action by name and by each style it converts between", () => {
-    const dispose = registerEditorActions();
-    try {
-      for (const query of ["Cycle Identifier Case", "camel", "snake", "kebab", "pascal"]) {
-        expect(matchActions(allActions(), query, { isEnabled: () => true, recent: [] }).map((a) => a.id)).toContain(
-          "code.cycleCase",
-        );
-      }
-    } finally {
       dispose();
     }
   });

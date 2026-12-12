@@ -104,18 +104,6 @@ export const DEFAULT_SSH_CONFIG: SshConfigValid = {
   saveSecret: false,
 };
 
-export const DEFAULT_DEPLOYMENT_SERVER: DeploymentServerValid = {
-  kind: "sftp",
-  id: "",
-  name: "",
-  sshConfig: "",
-  ftp: { host: "", port: null, user: "", passive: true },
-  rootPath: "",
-  webUrl: "",
-  mappings: [{ local: "", deployment: "", web: "" }],
-  excludedPaths: [],
-};
-
 export const DEFAULT_DEPLOYMENT: DeploymentSettingsValid = {
   servers: [],
   groups: [],
@@ -271,20 +259,6 @@ export function validateRemote(root: unknown): RemoteSettings {
   };
 }
 
-/** `user@host:port` with what is known (the name when the host is empty). */
-export function sshLabel(c: Pick<SshConfigValid, "name" | "host" | "port" | "user">): string {
-  const host = c.host.trim();
-  if (!host) return c.name;
-  return `${c.user.trim() ? `${c.user.trim()}@` : ""}${host}${c.port ? `:${c.port}` : ""}`;
-}
-
-let seq = 0;
-/** A fresh id for a new SSH configuration, server or target. */
-export const newRemoteId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${++seq}`;
-
-/** Whether `target` runs configurations in a container (Docker, Compose) rather than over SSH. */
-export const inContainer = (target: { kind: string }) => target.kind === "docker" || target.kind === "compose";
-
 export type DeploymentConnection =
   | { kind: "local" }
   | { kind: "sftp"; ssh: string }
@@ -311,13 +285,4 @@ export function connectionSecretKey(connection: { kind: string; ssh?: string; se
   if (connection.kind === "sftp") return connection.ssh ?? "";
   if (connection.kind === "ftp") return `ftp:${connection.server ?? ""}`;
   return "";
-}
-
-export const deploymentSecretKey = (server: DeploymentServerValid) => connectionSecretKey(deploymentConnection(server));
-
-/** Whether `server` has what it needs to connect (an SSH configuration, an FTP host). */
-export function deploymentConnectable(server: DeploymentServerValid): boolean {
-  if (server.kind === "sftp") return !!server.sshConfig;
-  if (server.kind === "ftp" || server.kind === "ftps") return !!server.ftp.host.trim();
-  return true;
 }

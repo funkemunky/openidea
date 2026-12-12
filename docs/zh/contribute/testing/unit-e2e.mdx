@@ -58,7 +58,7 @@ pnpm e2e e2e/editor.spec.ts                # 单个文件
 pnpm e2e -g "opens a file"                 # 按测试名
 ```
 
-- spec 文件是 `e2e/*.spec.ts`。从 `e2e/fixtures.ts` 导入 `test` 和 `expect`；其中的 `workbench` fixture 会打开示例项目（`acme-api`），`openFromTree`、`doubleShift` 等辅助函数覆盖常见步骤。
+- spec 文件是 `e2e/*.spec.ts`。从 `e2e/fixtures.ts` 导入 `test` 和 `expect`；其中的 `workbench` fixture 会打开示例项目（`acme-api`），`openChangedFile` 会在 Git 差异查看器中打开已更改的文件。
 - 所有平台上的 spec 都使用 macOS keymap（`Meta+…`），由 fixture 强制设定。
 - 需要走桌面后端代码路径时，`stubDesktop(page)` 会把页面切换到基于桩的桌面模式：按命令名注册处理函数（`window.__ipc.handlers.lsp_goto = …`），用 `send` 往 `Channel` 推值，用 `emit` 发出 `IdeEvent`。没有处理函数的命令以 `unavailable` 失败。`ipcCalls(page, cmd)` 返回已发生的调用。
 - 针对单个组件的独立页面是 `e2e/*.html` + `e2e/*.fixture.ts`。

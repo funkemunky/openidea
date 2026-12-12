@@ -19,7 +19,6 @@ import {
   type IdeEvent,
   type LanguageInfo_Serialize,
   type LineEnding,
-  type OutlineItem,
   type Range,
   type SyntaxHighlights,
   type TextChange,
@@ -66,7 +65,6 @@ export interface DocBackend {
   rememberEncoding?(doc: DocId): Promise<void>;
   /** Adds or removes the BOM on a UTF-8 document; the change is written on save. */
   setBom(doc: DocId, hasBom: boolean): Promise<DocumentEncoding>;
-  outline(doc: DocId): Promise<OutlineItem[]>;
   folding(doc: DocId): Promise<FoldRange[]>;
   /** Tree-sitter highlighting, for languages without a CodeMirror mode. */
   highlights(doc: DocId): Promise<SyntaxHighlights>;
@@ -119,7 +117,6 @@ export const ipcBackend: DocBackend = {
   setEncoding: (doc, encoding, reload) => call(commands.docSetEncoding(doc, encoding, reload)),
   rememberEncoding: async (doc) => void (await call(commands.docRememberEncoding(doc))),
   setBom: (doc, hasBom) => call(commands.docSetBom(doc, hasBom)),
-  outline: (doc) => call(commands.docOutline(doc)),
   folding: (doc) => call(commands.docFolding(doc)),
   highlights: (doc) => call(commands.docHighlights(doc)),
   selectionRanges: (doc, offset) => call(commands.docSelectionRanges(doc, offset)),
@@ -405,22 +402,6 @@ function sampleFor(path: string): string {
   return `// ${path}\n`;
 }
 
-/** Offset → 0-based line/col, using a precomputed table of line starts. */
-function lineIndex(text: string) {
-  const starts = [0];
-  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
-  return (offset: number) => {
-    let lo = 0;
-    let hi = starts.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (starts[mid]! <= offset) lo = mid;
-      else hi = mid - 1;
-    }
-    return { line: lo, col: offset - starts[lo]! };
-  };
-}
-
 export interface MemoryBackend extends DocBackend {
   /** Test/dev hook: apply a backend-originated change and emit `docPatched`. */
   patch(doc: DocId, changes: TextChange[], workspaceEdit?: boolean): void;
@@ -658,49 +639,6 @@ export function createMemoryBackend(files: Record<string, string> = {}): MemoryB
       d.hasBom = hasBom;
       setDirty(d, before);
       return { encoding: "utf-8", hasBom: d.hasBom };
-    },
-    async outline(doc) {
-      // Brace-based outline good enough for the dev shell.
-      const d = get(doc);
-      const posAt = (
-        (index) => (_text: string, offset: number) =>
-          index(offset)
-      )(lineIndex(d.text));
-      const items: OutlineItem[] = [];
-      const re = /\b(class|fun|function|fn|interface|object)\s+([A-Za-z_]\w*)/g;
-      for (let m = re.exec(d.text); m; m = re.exec(d.text)) {
-        const start = posAt(d.text, m.index);
-        const nameStart = posAt(d.text, m.index + m[0].length - m[2]!.length);
-        const open = d.text.indexOf("{", m.index);
-        let end = d.text.length;
-        if (open >= 0) {
-          let depth = 0;
-          for (let i = open; i < d.text.length; i++) {
-            if (d.text[i] === "{") depth++;
-            else if (d.text[i] === "}" && --depth === 0) {
-              end = i + 1;
-              break;
-            }
-          }
-        }
-        const item: OutlineItem = {
-          name: m[1] === "class" || m[1] === "interface" || m[1] === "object" ? m[2]! : `${m[2]}()`,
-          detail: null,
-          kind: m[1] === "class" ? "class" : m[1] === "interface" ? "interface" : "function",
-          range: { start, end: posAt(d.text, end) },
-          selection_range: { start: nameStart, end: { line: nameStart.line, col: nameStart.col + m[2]!.length } },
-          children: [],
-        };
-        const parent = items.findLast(
-          (p) =>
-            (p.range.start.line < start.line ||
-              (p.range.start.line === start.line && p.range.start.col <= start.col)) &&
-            (p.range.end.line > start.line || (p.range.end.line === start.line && p.range.end.col >= start.col)),
-        );
-        if (parent) parent.children.push(item);
-        else items.push(item);
-      }
-      return items;
     },
     async highlights() {
       return { kinds: [], data: [] };

@@ -66,6 +66,14 @@ describe("revealHorizontally", () => {
     revealHorizontally(scroller, el(200, 700));
     expect(scroller.scrollLeft).toBe(200);
   });
+  it("rounds a fractional clipped edge outward", () => {
+    const right = el(0, 500, 100);
+    revealHorizontally(right, el(400, 500.2));
+    expect(right.scrollLeft).toBe(101);
+    const left = el(0, 500, 100);
+    revealHorizontally(left, el(-0.2, 100));
+    expect(left.scrollLeft).toBe(99);
+  });
   it("leaves a fully visible tab alone", () => {
     const scroller = el(0, 500, 40);
     revealHorizontally(scroller, el(100, 200));

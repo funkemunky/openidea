@@ -24,7 +24,7 @@ vi.mock("../changeOps", async (importOriginal) => ({
   showRollbackDialog: (files: { path: string }[]) => rollbackDialog(files.map((f) => f.path)),
 }));
 import type { Commit, FileStatus } from "@/bindings";
-import { getAction, isActionEnabled, isActionVisible, registerAction } from "@/platform/actions";
+import { getAction, isActionEnabled, isActionVisible } from "@/platform/actions";
 import { setContext } from "@/platform/context";
 import { resolveMenuItems } from "@/ui/Menu";
 import { gitMenuItems, vcsMenuLabel } from "@/workbench/contributions";
@@ -33,7 +33,6 @@ import type { ChangeNode } from "../changes";
 import { currentPlan, installDraftRevision, useCommitTargetsGit } from "../commitSelection";
 import { buildChangeTree } from "../changes";
 import { useProject } from "@/platform/project";
-import { nodeMenu } from "../CommitView";
 import { stashTabs } from "../gitTabs";
 import { toggleBlock } from "../hunkInclusion";
 import { useCommit } from "../commitStore";
@@ -84,16 +83,12 @@ const labels = (paths: string[]) =>
     .map((item) => item.label);
 
 describe("a project with Git and Subversion roots", () => {
-  it("gives a Git file Git's menu while the Subversion root is selected, and back", () => {
+  it("gives a Git file Git's menu while another root is selected", () => {
     expect(vcsMenuLabel([gitFile])).toBe("Git");
     expect(labels([gitFile])).toEqual(expect.arrayContaining(["Pull…", "Merge…", "Annotate with Git Blame"]));
     expect(labels([gitFile])).not.toContain("Cleanup");
     // Git's actions run for it too, not only show.
     expect(isActionEnabled(getAction("vcs.merge")!, undefined, gitFile)).toBe(true);
-
-    expect(vcsMenuLabel([svnFile])).toBe("Subversion");
-    expect(labels([svnFile])).toEqual(expect.arrayContaining(["Cleanup", "Lock…"]));
-    expect(labels([svnFile])).not.toContain("Merge…");
   });
 
   it("shows and runs a file's repository-wide rows for the file's repository (Review N8)", async () => {
@@ -106,35 +101,6 @@ describe("a project with Git and Subversion roots", () => {
     expect(row?.kind === "item" && row.disabled).toBe(false);
     if (row?.kind === "item") row.run?.();
     await vi.waitFor(() => expect(useVcs.getState().repo).toBe("/p/app"));
-    // Now the Git repository is selected; a Subversion file's menu has Cleanup and Relocate.
-    setContext("vcsKind", "git");
-    expect(labels([svnFile])).toEqual(expect.arrayContaining(["Cleanup", "Relocate…"]));
-    expect(labels([svnFile])).not.toContain("Reset HEAD…");
-  });
-
-  it("selects a working copy for its file's Cleanup or Relocate without loading its lines, and runs it when that fails (Review #2 P1 9)", async () => {
-    useVcs.setState({ repo: "/p/app" });
-    setContext("vcsKind", "git");
-    selected.length = 0;
-    const ran = vi.fn();
-    const off = registerAction({ id: "test.svnRow", title: "Svn Row", run: ran });
-    try {
-      // The rows act on the file's working copy by its path (Review #3 Medium 12): nothing is
-      // selected first, so no line of it is listed either.
-      const items = gitMenuItems({ paths: [svnFile], file: true });
-      const relocate = items.find((i) => i.kind === "action" && i.action === "svn.relocate");
-      expect(relocate).toMatchObject({ arg: svnFile });
-      expect(relocate && "before" in relocate).toBe(false);
-      expect(selected).toEqual([]);
-      // A `before` that fails (the server is down) still runs the row's action.
-      const failing = resolveMenuItems([
-        { kind: "action", action: "test.svnRow", before: () => Promise.reject(new Error("E170013")) },
-      ])[0];
-      if (failing?.kind === "item") failing.run?.();
-      await vi.waitFor(() => expect(ran).toHaveBeenCalled());
-    } finally {
-      off();
-    }
   });
 
   it("offers a Git commit's log actions while the Subversion root is selected", () => {
@@ -183,8 +149,6 @@ describe("a project with Git and Subversion roots", () => {
         true,
         true,
         [],
-        [],
-        false,
         (path) => hasIndex(path),
       );
       expect(tree.map((n) => [n.group, n.files.map((f) => f.path)])).toEqual([
@@ -227,27 +191,6 @@ describe("a project with Git and Subversion roots", () => {
     expect(useCommit.getState().checks.has(svnFile)).toBe(false);
     toggleBlock(gitFile, ["b1", "b2"], "b1");
     expect(useCommit.getState().checks.get(gitFile)).toBe("hunks");
-  });
-
-  it("gives each file of the Changes view its own system's items, whichever root is selected", () => {
-    useVcs.setState({ repo: "/p/app" });
-    setContext("vcsKind", "git");
-    const node = (path: string): ChangeNode => ({
-      key: path,
-      type: "file",
-      label: path.split("/").pop()!,
-      group: "changes",
-      files: [file(path)],
-      path,
-    });
-    const menu = (path: string) =>
-      resolveMenuItems(nodeMenu([node(path)], ["/p/app", "/p/wc"]))
-        .filter((item) => item.kind === "item")
-        .map((item) => item.label);
-    expect(menu(svnFile)).toContain("Annotate");
-    expect(menu(svnFile)).not.toContain("Annotate with Git Blame");
-    expect(menu(svnFile)).not.toContain("Stash Selected Files…");
-    expect(menu(gitFile)).toEqual(expect.arrayContaining(["Annotate with Git Blame", "Stash Selected Files…"]));
   });
 
   it("turns Amend off once only Subversion files are checked (Review N10)", async () => {

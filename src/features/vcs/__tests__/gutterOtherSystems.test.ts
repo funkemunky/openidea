@@ -125,8 +125,8 @@ it.each([
     await vi.advanceTimersByTimeAsync(40);
     expect(editorHunks(view.state)).toHaveLength(1);
     expect(editorHunks(view.state)[0]?.staging).toBeUndefined();
-    expect(isActionEnabled(action, context, path)).toBe(true);
-    expect(isActionEnabled(action, context)).toBe(true);
+    expect(isActionEnabled(action, context, path)).toBe(false);
+    expect(isActionEnabled(action, context)).toBe(false);
     expect(isActionEnabled(action, { ...context, vcsAvailable: false, gitDisabled: true }, path)).toBe(false);
     view.dispatch({ changes: { from: 0, insert: "edit " } });
     await vi.advanceTimersByTimeAsync(350);

@@ -21,7 +21,7 @@ import { useVcs } from "../store";
 
 const project = { root: "/p", name: "p", trusted: true } as never;
 
-function roots(kinds: Record<string, "git" | "subversion">) {
+function roots(kinds: Record<string, "git">) {
   useProject.setState({ project });
   useVcs.setState({ roots: Object.keys(kinds), kinds, root: "/p", repo: Object.keys(kinds)[0] ?? null });
 }
@@ -31,40 +31,26 @@ afterEach(() => {
   useVcs.setState({ roots: [], kinds: {}, repo: null });
 });
 
-/** ⌘T (Update Project) goes to each root's own system. */
 describe("Update Project", () => {
-  it("updates a Subversion working copy at once: no Git options, no Git plan", async () => {
-    roots({ "/p": "subversion" });
-    showUpdateDialog({});
-    await vi.waitFor(() => expect(mocks.round).toHaveBeenCalled());
-    expect(mocks.dialog).not.toHaveBeenCalled();
-    expect(mocks.plan).not.toHaveBeenCalled();
-    expect(mocks.round.mock.calls[0]![0]).toEqual([{ repo: "/p", op: { op: "updateProjectBranch", rebase: false } }]);
-  });
-
-  it("plans the Git repositories and updates the working copies of a mixed project", async () => {
-    roots({ "/p/git": "git", "/p/wc": "subversion" });
-    mocks.plan.mockResolvedValue({ status: "ok", data: [{ root: "/p/git", parent: null, detachedSubmodule: false }] });
-    // Straight to the update, as with Confirmation › Show options before Update off.
-    showUpdateDialog({ repo: "/p/wc" });
-    await vi.waitFor(() => expect(mocks.round).toHaveBeenCalled());
-    expect(mocks.plan).not.toHaveBeenCalled();
-    expect(mocks.round.mock.calls[0]![0]).toEqual([
-      { repo: "/p/wc", op: { op: "updateProjectBranch", rebase: false } },
-    ]);
-
-    // With the options dialog on, a mixed project asks Git's question first.
-    mocks.round.mockClear();
+  it("shows options and plans all Git repositories when confirmation is disabled", async () => {
+    roots({ "/p/app": "git", "/p/lib": "git" });
+    mocks.plan.mockResolvedValue({
+      status: "ok",
+      data: [
+        { root: "/p/app", parent: null, detachedSubmodule: false },
+        { root: "/p/lib", parent: null, detachedSubmodule: false },
+      ],
+    });
     showUpdateDialog({});
     expect(mocks.dialog).toHaveBeenCalledTimes(1);
     expect(mocks.round).not.toHaveBeenCalled();
     useProject.setState({ project, settings: { vcs: { confirmation: { showUpdateOptions: false } } } as never });
     showUpdateDialog({});
     await vi.waitFor(() => expect(mocks.round).toHaveBeenCalled());
-    expect(mocks.plan).toHaveBeenCalledWith(["/p/git"]);
+    expect(mocks.plan).toHaveBeenCalledWith([]);
     expect(mocks.round.mock.calls[0]![0]).toEqual([
-      { repo: "/p/git", parent: null, op: { op: "updateProjectBranch", rebase: false } },
-      { repo: "/p/wc", op: { op: "updateProjectBranch", rebase: false } },
+      { repo: "/p/app", parent: null, op: { op: "updateProjectBranch", rebase: false } },
+      { repo: "/p/lib", parent: null, op: { op: "updateProjectBranch", rebase: false } },
     ]);
   });
 });

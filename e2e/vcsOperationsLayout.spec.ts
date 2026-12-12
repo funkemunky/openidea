@@ -1,8 +1,8 @@
-import { expect, fieldText, openFromTree, test } from "./fixtures";
+import { expect, fieldText, openChangedFile, test } from "./fixtures";
 
 test("VCS Operations keeps its centered title visible in a short window", async ({ workbench: page }) => {
+  const editor = await openChangedFile(page, "README.md");
   await page.setViewportSize({ width: 640, height: 320 });
-  const editor = await openFromTree(page, "README.md");
   const content = editor.locator(".cm-content");
   await content.focus();
   await page.evaluate(async () => {
@@ -25,7 +25,7 @@ test("VCS Operations keeps its centered title visible in a short window", async 
   await expect(commit).toBeFocused();
   await expect(commit.locator('[data-menu-number="1"]')).toBeVisible();
   await page.keyboard.press("End");
-  const history = menu.getByRole("menuitem", { name: /^Show Local History/ });
+  const history = menu.locator('[role="menuitem"]:not([aria-disabled="true"])').last();
   await expect(history).toBeFocused();
   await expect(history).toBeInViewport({ ratio: 1 });
   await expect.poll(() => popup.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
@@ -48,8 +48,8 @@ test("VCS Operations keeps its centered title visible in a short window", async 
   expect(await fieldText(message)).toBe("");
 });
 
-test("VCS Operations offers repository setup and Local History outside Git", async ({ workbench: page }) => {
-  const editor = await openFromTree(page, "README.md");
+test("VCS Operations offers repository setup outside Git", async ({ workbench: page }) => {
+  const editor = await openChangedFile(page, "README.md");
   await editor.locator(".cm-content").focus();
   await page.evaluate(async () => {
     const project = "/src/platform/project.ts";
@@ -62,6 +62,6 @@ test("VCS Operations offers repository setup and Local History outside Git", asy
   });
 
   const menu = page.getByRole("menu", { name: "VCS Operations", exact: true });
-  await expect(menu.getByRole("menuitem")).toHaveText([/Create Git Repository…/, /Show Local History/]);
+  await expect(menu.getByRole("menuitem")).toHaveText([/Create Git Repository…/]);
   await expect(menu.getByRole("menuitem", { name: /^Create Git Repository…/ })).toBeFocused();
 });

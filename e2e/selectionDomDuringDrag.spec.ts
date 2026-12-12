@@ -1,30 +1,36 @@
 import type { Page } from "@playwright/test";
-import { expect, openFromTree, test } from "./fixtures";
+import { expect, openChangedFile, test } from "./fixtures";
 
 // The file's gutter icons outlive its replaced text for a moment; when they go the text moves left.
-const iconsGone = (page: Page) =>
-  expect(page.locator(".cm-editor").first().locator(".cm-openidea-iconArea")).toHaveCSS("width", "0px");
+const iconsGone = (page: Page) => expect(page.locator(".cm-editor.cm-merge-b .cm-content")).toBeVisible();
 
 test("a mouse drag leaves the hidden DOM selection alone until the button is released", async ({
   workbench: page,
   browserName,
 }) => {
-  await openFromTree(page, "build.gradle.kts");
+  await page.evaluate(() =>
+    localStorage.setItem("openidea.vcs.diffOptions", JSON.stringify({ mode: "split", collapse: false })),
+  );
+  await openChangedFile(page, "build.gradle.kts");
   const text = "alpha = 111;\nbravo = 222;\ncharl = 333;\ndelta = 444;";
   await page.evaluate(async (text) => {
-    const controllerModule = "/src/editor/core/controller.ts";
-    const { editorController } = await import(/* @vite-ignore */ controllerModule);
-    const view = editorController().activeSlot.view;
+    const view = (
+      document.querySelector(
+        `.cm-editor.cm-merge-${document.body.dataset.diffTestPane ?? "b"} .cm-content`,
+      ) as unknown as { cmTile: { view: import("@codemirror/view").EditorView } }
+    ).cmTile.view;
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: 0 } });
     view.contentDOM.blur();
   }, text);
   await iconsGone(page);
   const points = await page.evaluate(async () => {
-    const controllerModule = "/src/editor/core/controller.ts";
-    const { editorController } = await import(/* @vite-ignore */ controllerModule);
-    const view = editorController().activeSlot.view;
+    const view = (
+      document.querySelector(
+        `.cm-editor.cm-merge-${document.body.dataset.diffTestPane ?? "b"} .cm-content`,
+      ) as unknown as { cmTile: { view: import("@codemirror/view").EditorView } }
+    ).cmTile.view;
     const at = (pos: number) => {
-      const r = view.coordsAtPos(pos);
+      const r = view.coordsAtPos(pos)!;
       return { x: r.left + 0.5, y: (r.top + r.bottom) / 2 };
     };
     return { start: at(2), mid: at(view.state.doc.line(3).from + 3), end: at(view.state.doc.line(4).from + 5) };
@@ -32,9 +38,11 @@ test("a mouse drag leaves the hidden DOM selection alone until the button is rel
   // [state anchor, state head, DOM anchor, DOM focus] in document positions.
   const read = () =>
     page.evaluate(async () => {
-      const controllerModule = "/src/editor/core/controller.ts";
-      const { editorController } = await import(/* @vite-ignore */ controllerModule);
-      const view = editorController().activeSlot.view;
+      const view = (
+        document.querySelector(
+          `.cm-editor.cm-merge-${document.body.dataset.diffTestPane ?? "b"} .cm-content`,
+        ) as unknown as { cmTile: { view: import("@codemirror/view").EditorView } }
+      ).cmTile.view;
       const sel = document.getSelection()!;
       const { anchor, head } = view.state.selection.main;
       return [
@@ -60,9 +68,11 @@ test("a mouse drag leaves the hidden DOM selection alone until the button is rel
   if (browserName === "webkit") expect((await read()).slice(2)).toEqual(pressed.slice(2));
   // A key press reads the DOM selection (typed text goes there), so it is set first.
   await page.evaluate(async () => {
-    const controllerModule = "/src/editor/core/controller.ts";
-    const { editorController } = await import(/* @vite-ignore */ controllerModule);
-    const view = editorController().activeSlot.view;
+    const view = (
+      document.querySelector(
+        `.cm-editor.cm-merge-${document.body.dataset.diffTestPane ?? "b"} .cm-content`,
+      ) as unknown as { cmTile: { view: import("@codemirror/view").EditorView } }
+    ).cmTile.view;
     view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
   });
   expect(await read()).toEqual([2, line3 + 3, 2, line3 + 3]);
@@ -76,10 +86,12 @@ test("a mouse drag leaves the hidden DOM selection alone until the button is rel
 
   // Shift-click and a double click still extend and pick from the synced selection.
   const back = await page.evaluate(async () => {
-    const controllerModule = "/src/editor/core/controller.ts";
-    const { editorController } = await import(/* @vite-ignore */ controllerModule);
-    const view = editorController().activeSlot.view;
-    const r = view.coordsAtPos(view.state.doc.line(2).from + 1);
+    const view = (
+      document.querySelector(
+        `.cm-editor.cm-merge-${document.body.dataset.diffTestPane ?? "b"} .cm-content`,
+      ) as unknown as { cmTile: { view: import("@codemirror/view").EditorView } }
+    ).cmTile.view;
+    const r = view.coordsAtPos(view.state.doc.line(2).from + 1)!;
     return { x: r.left + 0.5, y: (r.top + r.bottom) / 2 };
   });
   await page.keyboard.down("Shift");
@@ -88,10 +100,12 @@ test("a mouse drag leaves the hidden DOM selection alone until the button is rel
   const line2 = text.indexOf("bravo");
   await expect.poll(read).toEqual([line3 + 3, line2 + 1, line3 + 3, line2 + 1]);
   const word = await page.evaluate(async () => {
-    const controllerModule = "/src/editor/core/controller.ts";
-    const { editorController } = await import(/* @vite-ignore */ controllerModule);
-    const view = editorController().activeSlot.view;
-    const r = view.coordsAtPos(view.state.doc.line(4).from + 2);
+    const view = (
+      document.querySelector(
+        `.cm-editor.cm-merge-${document.body.dataset.diffTestPane ?? "b"} .cm-content`,
+      ) as unknown as { cmTile: { view: import("@codemirror/view").EditorView } }
+    ).cmTile.view;
+    const r = view.coordsAtPos(view.state.doc.line(4).from + 2)!;
     return { x: r.left + 0.5, y: (r.top + r.bottom) / 2 };
   });
   await page.mouse.dblclick(word.x, word.y);
@@ -100,13 +114,6 @@ test("a mouse drag leaves the hidden DOM selection alone until the button is rel
 
 const inputCases = [
   { name: "replaces the selection", input: "文", readOnly: false, text: "al文vo = 222;\ncharl = 333;", caret: 3 },
-  {
-    name: "goes through the input handlers",
-    input: "(",
-    readOnly: false,
-    text: "al(pha = 111;\nbra)vo = 222;\ncharl = 333;",
-    caret: 17,
-  },
   {
     name: "leaves a read-only file alone",
     input: "文",
@@ -118,35 +125,43 @@ const inputCases = [
 
 for (const c of inputCases) {
   test(`text input while the mouse still selects ${c.name}`, async ({ workbench: page }) => {
-    await openFromTree(page, "build.gradle.kts");
+    await page.evaluate(() =>
+      localStorage.setItem("openidea.vcs.diffOptions", JSON.stringify({ mode: "split", collapse: false })),
+    );
+    await openChangedFile(page, "build.gradle.kts");
     await page.evaluate(async (readOnly) => {
-      const controllerModule = "/src/editor/core/controller.ts";
-      const { editorController } = await import(/* @vite-ignore */ controllerModule);
-      const slot = editorController().activeSlot;
-      const view = slot.view;
+      document.body.dataset.diffTestPane = readOnly ? "a" : "b";
+      const view = (
+        document.querySelector(
+          `.cm-editor.cm-merge-${document.body.dataset.diffTestPane ?? "b"} .cm-content`,
+        ) as unknown as { cmTile: { view: import("@codemirror/view").EditorView } }
+      ).cmTile.view;
       const text = "alpha = 111;\nbravo = 222;\ncharl = 333;";
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: 0 } });
-      slot.model.setReadOnly(readOnly);
       view.focus();
     }, c.readOnly);
     await iconsGone(page);
     const points = await page.evaluate(async () => {
-      const controllerModule = "/src/editor/core/controller.ts";
-      const { editorController } = await import(/* @vite-ignore */ controllerModule);
-      const view = editorController().activeSlot.view;
+      const view = (
+        document.querySelector(
+          `.cm-editor.cm-merge-${document.body.dataset.diffTestPane ?? "b"} .cm-content`,
+        ) as unknown as { cmTile: { view: import("@codemirror/view").EditorView } }
+      ).cmTile.view;
       // The read-only banner moves the editor down.
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const at = (pos: number) => {
-        const r = view.coordsAtPos(pos);
+        const r = view.coordsAtPos(pos)!;
         return { x: r.left + 0.5, y: (r.top + r.bottom) / 2 };
       };
       return { start: at(2), end: at(view.state.doc.line(2).from + 3) };
     });
     const state = () =>
       page.evaluate(async () => {
-        const controllerModule = "/src/editor/core/controller.ts";
-        const { editorController } = await import(/* @vite-ignore */ controllerModule);
-        const view = editorController().activeSlot.view;
+        const view = (
+          document.querySelector(
+            `.cm-editor.cm-merge-${document.body.dataset.diffTestPane ?? "b"} .cm-content`,
+          ) as unknown as { cmTile: { view: import("@codemirror/view").EditorView } }
+        ).cmTile.view;
         return { text: view.state.doc.toString(), caret: view.state.selection.main.head };
       });
     await page.mouse.move(points.start.x, points.start.y);
@@ -157,7 +172,9 @@ for (const c of inputCases) {
     // because WebKit inserts its own text at a stale range even without this change.
     await page.evaluate((data) => {
       const event = new InputEvent("beforeinput", { inputType: "insertText", data, cancelable: true, bubbles: true });
-      document.querySelector("[data-editor-host] .cm-content")!.dispatchEvent(event);
+      document
+        .querySelector(`.cm-editor.cm-merge-${document.body.dataset.diffTestPane ?? "b"} .cm-content`)!
+        .dispatchEvent(event);
     }, c.input);
     await page.mouse.up();
     await expect.poll(state).toEqual({ text: c.text, caret: c.caret });
@@ -165,21 +182,28 @@ for (const c of inputCases) {
 }
 
 test("releasing the button leaves focus in a field opened during the drag", async ({ workbench: page }) => {
-  await openFromTree(page, "build.gradle.kts");
+  await page.evaluate(() =>
+    localStorage.setItem("openidea.vcs.diffOptions", JSON.stringify({ mode: "split", collapse: false })),
+  );
+  await openChangedFile(page, "build.gradle.kts");
   await page.evaluate(async () => {
-    const controllerModule = "/src/editor/core/controller.ts";
-    const { editorController } = await import(/* @vite-ignore */ controllerModule);
-    const view = editorController().activeSlot.view;
+    const view = (
+      document.querySelector(
+        `.cm-editor.cm-merge-${document.body.dataset.diffTestPane ?? "b"} .cm-content`,
+      ) as unknown as { cmTile: { view: import("@codemirror/view").EditorView } }
+    ).cmTile.view;
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "alpha = 111;\nbravo = 222;" } });
     view.focus();
   });
   await iconsGone(page);
   const points = await page.evaluate(async () => {
-    const controllerModule = "/src/editor/core/controller.ts";
-    const { editorController } = await import(/* @vite-ignore */ controllerModule);
-    const view = editorController().activeSlot.view;
+    const view = (
+      document.querySelector(
+        `.cm-editor.cm-merge-${document.body.dataset.diffTestPane ?? "b"} .cm-content`,
+      ) as unknown as { cmTile: { view: import("@codemirror/view").EditorView } }
+    ).cmTile.view;
     const at = (pos: number) => {
-      const r = view.coordsAtPos(pos);
+      const r = view.coordsAtPos(pos)!;
       return { x: r.left + 0.5, y: (r.top + r.bottom) / 2 };
     };
     return { start: at(2), end: at(16) };

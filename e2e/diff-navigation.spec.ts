@@ -1,7 +1,7 @@
 import type { EditorView } from "@codemirror/view";
 import type { Page } from "@playwright/test";
 import type { MemoryBackend } from "../src/editor/core/backend";
-import { expect, ipcCalls, stubDesktop, test } from "./fixtures";
+import { expect, stubDesktop, test } from "./fixtures";
 
 async function openChain(page: Page) {
   await page.evaluate(async () => {
@@ -405,14 +405,14 @@ test("combined diff file actions stay visible beside a long name in a narrow pan
   const file = page.getByRole("region", { name: longName, exact: true });
   const header = file.getByRole("button", { name: /^(Collapse|Expand) File$/ }).locator("..");
   const open = header.getByRole("button", { name: "Open in Separate Tab", exact: true });
-  const jump = header.getByRole("button", { name: "Jump to Source", exact: true });
+  const collapse = header.getByRole("button", { name: "Collapse File", exact: true });
   await expect(open).toBeInViewport({ ratio: 1 });
-  await expect(jump).toBeInViewport({ ratio: 1 });
+  await expect(collapse).toBeInViewport({ ratio: 1 });
   const label = header.getByText(longName, { exact: true });
   await expect(label).toHaveCSS("text-overflow", "ellipsis");
   const labelBox = (await label.boundingBox())!;
-  const jumpBox = (await jump.boundingBox())!;
-  expect(labelBox.x).toBeGreaterThan(jumpBox.x + jumpBox.width);
+  const collapseBox = (await collapse.boundingBox())!;
+  expect(labelBox.x).toBeGreaterThan(collapseBox.x + collapseBox.width);
   await expect(header).toContainText("src/main/orders/preferences");
 
   await header.getByRole("button", { name: "Collapse File", exact: true }).click();
@@ -424,7 +424,7 @@ test("combined diff file actions stay visible beside a long name in a narrow pan
 test("maximizes a diff preview tab and restores its previous layout", async ({ workbench: page }) => {
   const toolbar = await openChain(page);
   const viewer = toolbar.locator("..");
-  const project = page.getByRole("tree", { name: "Project", exact: true });
+  const project = page.getByRole("region", { name: "Commit", exact: true });
   await expect(project).toBeVisible();
   const before = (await viewer.boundingBox())!;
   await toolbar.getByRole("button", { name: "Maximize Editor", exact: true }).click();
@@ -496,7 +496,7 @@ test("skips binary and unchanged siblings and restores after changing preview fi
   });
   expect(maximized).toBe("left");
   await expect(toolbar).toBeHidden();
-  await expect(page.getByRole("tree", { name: "Project", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Commit", exact: true })).toBeVisible();
 });
 
 for (const reducedMotion of ["reduce", "no-preference"] as const) {
@@ -636,131 +636,3 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
     });
   });
 }
-
-test("Go to Implementation works in the working-copy pane of a diff, by key and by Option+Command-click", async ({
-  workbench: page,
-}) => {
-  await stubDesktop(page);
-  const path = "/dev/acme-api/Billing.kt";
-  const target = "/dev/acme-api/settings.gradle.kts";
-  await page.evaluate(
-    async ({ path, target }) => {
-      const after = "val order = service.create(req)\nprintln(order)\n";
-      const handlers = window.__ipc.handlers;
-      handlers.vcs_file_at = () => "val order = service.make(req)\nprintln(order)\n";
-      handlers.vcs_diff_hunks = () => [
-        { kind: "modified", start: 0, lines: 1, oldStart: 0, oldLines: 1, oldText: "val order = service.make(req)\n" },
-      ];
-      handlers.fs_probe = () => ({ size: after.length, binary: false, tooLarge: false });
-      handlers.lsp_goto_implementation = () => [
-        { path: target, range: { start: { line: 20, col: 12 }, end: { line: 20, col: 17 } }, uri: null },
-      ];
-      const keymap = "/src/platform/keymap.ts";
-      (await import(/* @vite-ignore */ keymap)).applyKeymapSettings("intellij-macos", {});
-      const backendPath = "/src/editor/core/backend.ts";
-      const { docBackend } = await import(/* @vite-ignore */ backendPath);
-      (docBackend() as MemoryBackend).files.set(path, after);
-      const storePath = "/src/features/vcs/store.ts";
-      const { useVcs } = await import(/* @vite-ignore */ storePath);
-      const status = { path, relPath: "Billing.kt", unstaged: "modified", staged: null, renamedFrom: null };
-      useVcs.setState({ status: [status], byPath: new Map([[path, status]]) });
-      const inputPath = "/src/features/vcs/diffInput.ts";
-      const { openDiff } = await import(/* @vite-ignore */ inputPath);
-      await openDiff({ path, left: { type: "rev", rev: "HEAD" }, right: { type: "worktree" }, mode: "split" });
-    },
-    { path, target },
-  );
-
-  const tabs = page.getByRole("tablist", { name: "Editor tabs" });
-  const diffTab = tabs.getByRole("tab", { name: /Billing\.kt/ });
-  const right = page.locator(".cm-merge-b .cm-content");
-  const left = page.locator(".cm-merge-a .cm-content");
-  const targetTab = tabs.getByRole("tab", { name: "settings.gradle.kts", exact: true });
-  const requests = async () => (await ipcCalls(page, "lsp_goto_implementation")) as { doc: number; pos: unknown }[];
-  const symbol = right.locator(".cm-line").first();
-
-  await symbol.click({ position: { x: 90, y: 8 } });
-  await expect(right).toBeFocused();
-  await page.keyboard.press("Alt+Meta+b");
-  await expect(targetTab).toHaveAttribute("aria-selected", "true");
-  await expect(diffTab).toBeVisible();
-  const [first] = await requests();
-  expect(first).toMatchObject({ pos: { line: 0 } });
-
-  await diffTab.click();
-  await left.click();
-  await expect(left).toBeFocused();
-  await symbol.click({ modifiers: ["Alt", "Meta"], position: { x: 90, y: 8 } });
-  await expect(targetTab).toHaveAttribute("aria-selected", "true");
-  await expect.poll(async () => (await requests()).length).toBe(2);
-  const second = (await requests())[1]!;
-  expect(second.doc).toBe(first!.doc);
-  expect(second.pos).toEqual(first!.pos);
-});
-
-test("Find Usages and Show Usages work on a declaration in the working-copy pane of a diff", async ({
-  workbench: page,
-}) => {
-  await stubDesktop(page);
-  const path = "/dev/acme-api/Billing.kt";
-  const other = "/dev/acme-api/settings.gradle.kts";
-  await page.evaluate(
-    async ({ path, other }) => {
-      const after = "val order = service.create(req)\nprintln(order)\n";
-      const handlers = window.__ipc.handlers;
-      handlers.vcs_file_at = () => "val order = service.make(req)\nprintln(order)\n";
-      handlers.vcs_diff_hunks = () => [
-        { kind: "modified", start: 0, lines: 1, oldStart: 0, oldLines: 1, oldText: "val order = service.make(req)\n" },
-      ];
-      handlers.fs_probe = () => ({ size: after.length, binary: false, tooLarge: false });
-      handlers.lsp_references = () => ({
-        locations: [
-          { path, range: { start: { line: 0, col: 4 }, end: { line: 0, col: 9 } } },
-          { path: other, range: { start: { line: 20, col: 12 }, end: { line: 20, col: 17 } } },
-        ],
-        incomplete: null,
-      });
-      const keymap = "/src/platform/keymap.ts";
-      (await import(/* @vite-ignore */ keymap)).applyKeymapSettings("intellij-macos", {});
-      const backendPath = "/src/editor/core/backend.ts";
-      const { docBackend } = await import(/* @vite-ignore */ backendPath);
-      (docBackend() as MemoryBackend).files.set(path, after);
-      const storePath = "/src/features/vcs/store.ts";
-      const { useVcs } = await import(/* @vite-ignore */ storePath);
-      const status = { path, relPath: "Billing.kt", unstaged: "modified", staged: null, renamedFrom: null };
-      useVcs.setState({ status: [status], byPath: new Map([[path, status]]) });
-      const inputPath = "/src/features/vcs/diffInput.ts";
-      const { openDiff } = await import(/* @vite-ignore */ inputPath);
-      await openDiff({ path, left: { type: "rev", rev: "HEAD" }, right: { type: "worktree" }, mode: "split" });
-    },
-    { path, other },
-  );
-
-  const diffTab = page.getByRole("tablist", { name: "Editor tabs" }).getByRole("tab", { name: /Billing\.kt/ });
-  const right = page.locator(".cm-merge-b .cm-content");
-  const requests = async () => (await ipcCalls(page, "lsp_references")) as { pos: unknown }[];
-
-  await right
-    .locator(".cm-line")
-    .first()
-    .click({ position: { x: 30, y: 8 } });
-  await expect(right).toBeFocused();
-  await page.keyboard.press("Alt+F7");
-  const tree = page.getByRole("tree", { name: /usages/i });
-  await expect(tree.getByRole("treeitem", { name: "settings.gradle.kts 1 usage" })).toBeVisible();
-  await expect(diffTab).toBeVisible();
-  expect((await requests())[0]).toMatchObject({ pos: { line: 0 } });
-
-  await diffTab.click();
-  await right
-    .locator(".cm-line")
-    .first()
-    .click({ position: { x: 30, y: 8 } });
-  await expect(right).toBeFocused();
-  await page.keyboard.press("Alt+Meta+F7");
-  const popup = page.getByRole("dialog", { name: "Usages" });
-  await expect(popup.getByTestId("usage-row")).toHaveCount(2);
-  await expect(popup.getByRole("option", { name: /^settings\.gradle\.kts/ })).toBeVisible();
-  await expect(diffTab).toBeVisible();
-  await expect.poll(async () => (await requests()).length).toBe(2);
-});

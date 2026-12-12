@@ -4,7 +4,7 @@
  * tokens, else the console's `--ansi-*`; when a theme lacks both it is derived
  * from the status + syntax tokens.
  */
-import type { ITheme, Terminal } from "@xterm/xterm";
+import { computedTokenColor, parseColor, type Rgba } from "@/platform/cssColor";
 import { fontWeightOf } from "@/platform/editorSettings";
 import {
   CJK_FALLBACK_FACES,
@@ -15,7 +15,7 @@ import {
   quoteFontFamily,
   resolveMonoFont,
 } from "@/platform/fonts";
-import { computedTokenColor, parseColor, type Rgba } from "@/platform/cssColor";
+import type { ITheme, Terminal } from "@xterm/xterm";
 
 export { parseColor, type Rgba };
 
@@ -102,34 +102,6 @@ export function buildTheme(read: TokenReader): ITheme {
   };
 }
 
-/** Search match decorations for @xterm/addon-search (colours must be `#rrggbb`). */
-export function buildSearchDecorations(read: TokenReader) {
-  const color = (name: string, fallback: string): Rgba => parseColor(read(name)) ?? parseColor(fallback)!;
-  const bg = color("--bg-island", read("--bg-app") || FALLBACK["--bg-app"]!);
-  const match = parseColor(read("--bg-search-match")) ?? parseColor(read("--bg-text-search-result"));
-  const active = parseColor(read("--bg-search-match-current")) ?? parseColor(read("--bg-text-search-result-current"));
-  if (match && active) {
-    const m = toHex(mix(bg, match, match[3]));
-    const a = toHex(mix(bg, active, active[3]));
-    return {
-      matchBackground: m,
-      matchOverviewRuler: m,
-      activeMatchBackground: a,
-      activeMatchBorder: a,
-      activeMatchColorOverviewRuler: a,
-    };
-  }
-  const legacyMatch = color("--match", FALLBACK["--accent"]!);
-  const legacyActive = color("--warning", "#c9a35f");
-  return {
-    matchBackground: toHex(mix(bg, legacyMatch, 0.3)),
-    matchOverviewRuler: toHex(legacyMatch),
-    activeMatchBackground: toHex(mix(bg, legacyActive, 0.45)),
-    activeMatchBorder: toHex(legacyActive),
-    activeMatchColorOverviewRuler: toHex(legacyActive),
-  };
-}
-
 /** Terminal URL colour (`#rrggbb` for xterm decorations): the theme's `--link`, else the accent. */
 export function buildLinkColor(read: TokenReader): string {
   return toHex(parseColor(read("--link")) ?? parseColor(read("--accent")) ?? parseColor(FALLBACK["--accent"]!)!);
@@ -137,10 +109,6 @@ export function buildLinkColor(read: TokenReader): string {
 
 export function readLinkColor() {
   return buildLinkColor(documentTokenReader());
-}
-
-export function readSearchDecorations() {
-  return buildSearchDecorations(documentTokenReader());
 }
 
 /** Reads tokens from the document root, resolving `var()`/`color-mix()` through computed style. */

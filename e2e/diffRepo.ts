@@ -157,6 +157,7 @@ export function buildDiffRepo(dir: string): string {
   git(dir, "config", "user.email", "e2e@openidea.dev");
   git(dir, "config", "user.name", "e2e");
   git(dir, "config", "core.autocrlf", "false");
+  git(dir, "config", "commit.gpgsign", "false");
   for (const c of CASES) if (c.before !== null) write(c.path, c.before);
   git(dir, "add", "-A");
   git(dir, "commit", "-qm", "initial");

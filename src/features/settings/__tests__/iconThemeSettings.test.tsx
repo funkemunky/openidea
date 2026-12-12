@@ -186,16 +186,11 @@ describe("icon theme settings page", () => {
     expect(staged()["q/u"]).toMatchObject({ hideFiles: true });
   });
 
-  it("is no longer part of Settings › Appearance", () => {
-    addContributedIconTheme(theme(DETAILS));
-    select("p/t");
-    const option = BEHAVIOR_PAGES.find((p) => p.id === "appearance")!
-      .sections!.flatMap((s) => s.options)
-      .find((o) => o.kind === "custom" && o.label === "File icon theme")!;
-    if (option.kind !== "custom") throw new Error("File icon theme row missing");
-    const Row = option.component;
-    render(<Row />);
-    expect(screen.queryByRole("checkbox", { name: "Files on" })).toBeNull();
+  it("keeps a legacy icon theme setting without exposing its removed control", () => {
+    const settings = validateSettings({ appearance: { fileIconTheme: "p/t" } });
+    expect(settings.appearance.fileIconTheme).toBe("p/t");
+    const options = BEHAVIOR_PAGES.find((p) => p.id === "appearance")!.sections!.flatMap((section) => section.options);
+    expect(options.some((option) => option.label === "File icon theme")).toBe(false);
   });
 
   describe("icon previews", () => {

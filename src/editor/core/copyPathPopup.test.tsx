@@ -9,14 +9,11 @@ import { useProject } from "@/platform/project";
 import { useProjectRoots } from "@/platform/projectRoots";
 import { closePopup, openPopup, useLspPopup } from "@/editor/lsp/popupStore";
 import { LspPopups } from "@/editor/lsp/Popups";
-import { registerProjectActions } from "@/features/project-tree/actions";
-import { useProjectTree } from "@/features/project-tree/store";
 import { useContextMenuStore } from "@/ui";
 import { provideNotificationService, registerMenuGroup, type MenuGroupContext } from "@/workbench/contributions";
 import * as controller from "./controller";
 import { createMemoryBackend } from "./backend";
 import { registerEditorActions } from "./actions";
-import { useOutline } from "./model/document";
 import { initialTabsState } from "./model/tabs";
 
 const path = "/p/src/A.java";
@@ -41,7 +38,6 @@ beforeEach(async () => {
   provideNotificationService({ notify });
   useProject.setState({ project: { name: "p", root: "/p", settings: {} } as never, settings: {} as never });
   useProjectRoots.setState({ root: "/p", detected: [{ path: "src", kind: "source", detectedFrom: null }] });
-  useProjectTree.setState({ root: "/p" });
   useKeymap.setState({ preset: "intellij-macos", overrides: {} });
   ctrl = new controller.EditorController(createMemoryBackend({ [path]: documentText }));
   vi.spyOn(controller, "editorController").mockReturnValue(ctrl);
@@ -52,25 +48,12 @@ beforeEach(async () => {
   ctrl.onMounted(ctrl.activeSlot!);
   view.dispatch({ selection: { anchor: documentText.indexOf("A {}") } });
   view.focus();
-  useOutline.setState({
-    [path]: [
-      {
-        name: "A",
-        kind: "class",
-        detail: null,
-        children: [],
-        range: { start: { line: 1, col: 0 }, end: { line: 1, col: 10 } },
-        selection_range: { start: { line: 1, col: 6 }, end: { line: 1, col: 7 } },
-      },
-    ],
-  });
   useContextKeys.setState(
     { textEditorActive: true, editorFocus: true, editorTextFocus: true, projectOpen: true },
     true,
   );
   disposers.push(
     registerEditorActions(),
-    registerProjectActions(),
     registerAction({ id: "editor.showHint", title: "Hint", run: ({ arg }) => hint(arg) }),
   );
 });
@@ -86,7 +69,6 @@ afterEach(() => {
   controller.useTabs.setState(initialTabsState(), true);
   useProject.setState({ project: null, settings: null });
   useProjectRoots.setState({ root: null, detected: [] });
-  useProjectTree.setState({ root: null });
   useContextMenuStore.setState({ menu: null });
   useContextKeys.setState({}, true);
   vi.restoreAllMocks();
@@ -113,7 +95,6 @@ describe("editor Copy Path/Reference chooser", () => {
     vi.spyOn(ctrl.activeSlot!.view!, "coordsAtPos").mockReturnValue({ left: 120, right: 121, top: 80, bottom: 100 });
     useKeymap.setState({ overrides: { "project.copyFileName": ["Meta+Alt+N"] } });
     await executeAction("editor.copyPathReference");
-    await vi.waitFor(() => expect(popup().items.at(-1)?.disabled).toBeNull());
     expect(writeText).not.toHaveBeenCalled();
     expect(popup().anchor).toEqual({ x: 120, y: 100 });
     expect(popup().items.map(({ label, preview }) => [label, preview])).toEqual([
@@ -123,7 +104,6 @@ describe("editor Copy Path/Reference chooser", () => {
       ["Path From Content Root", "src/A.java"],
       ["Path From Source Root", "A.java"],
       ["Path with line number", "src/A.java:2"],
-      ["Reference", "com.acme.A"],
     ]);
     for (const item of popup().items) expect(item.shortcut).toBe(shortcutLabel(item.id));
     expect(popup().items.find((item) => item.id === "project.copyFileName")!.shortcut).toBeTruthy();
@@ -136,16 +116,14 @@ describe("editor Copy Path/Reference chooser", () => {
     "project.copyRelativePath",
     "project.copySourceRootPath",
     "editor.copyPathWithLineNumber",
-    "editor.copyReference",
   ])("copies the preview through %s and confirms it", async (id) => {
     await executeAction("editor.copyPathReference");
-    await vi.waitFor(() => expect(popup().items.at(-1)?.disabled).toBeNull());
     const item = popup().items.find((item) => item.id === id)!;
     await item.run();
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith(item.preview));
     await vi.waitFor(() =>
       expect(hint).toHaveBeenCalledWith({
-        text: id === "editor.copyReference" ? `Copied reference: ${item.preview}` : `Copied ${item.preview}`,
+        text: `Copied ${item.preview}`,
       }),
     );
   });
@@ -155,7 +133,6 @@ describe("editor Copy Path/Reference chooser", () => {
     await executeAction("editor.copyPathReference");
     expect(popup().items.some((item) => item.id === "project.copySourceRootPath")).toBe(false);
     useProject.setState({ project: null, settings: null });
-    useProjectTree.setState({ root: null });
     useContextKeys.setState({ projectOpen: false });
     await executeAction("editor.copyPathReference");
     for (const id of ["editor.copyPathWithLineNumber", "editor.copyAbsolutePathWithLineNumber"])
@@ -206,19 +183,10 @@ describe("editor Copy Path/Reference chooser", () => {
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith(expected));
   });
 
-  it("copies the reference preview even if the caret moves afterwards", async () => {
-    await executeAction("editor.copyPathReference");
-    await vi.waitFor(() => expect(popup().items.at(-1)?.disabled).toBeNull());
-    const reference = popup().items.at(-1)!;
-    ctrl.activeSlot!.view!.dispatch({ selection: { anchor: 0 } });
-    await reference.run();
-    await vi.waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith("com.acme.A"));
-  });
-
   it("supports keyboard selection and Escape through the existing list popup", async () => {
     await executeAction("editor.copyPathReference");
     render(<LspPopups />);
-    expect(screen.getAllByRole("option")).toHaveLength(7);
+    expect(screen.getAllByRole("option")).toHaveLength(6);
     expect(screen.getByTitle(path)).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("listbox"), { key: "ArrowDown" });
     fireEvent.keyDown(screen.getByRole("listbox"), { key: "Enter" });
@@ -229,7 +197,7 @@ describe("editor Copy Path/Reference chooser", () => {
     expect(useLspPopup.getState().popup).toBeNull();
   });
 
-  it("lists contributed links before Reference, for the selected lines", async () => {
+  it("lists contributed links for the selected lines", async () => {
     const contexts: MenuGroupContext[] = [];
     const run = vi.fn();
     disposers.push(
@@ -244,16 +212,12 @@ describe("editor Copy Path/Reference chooser", () => {
     );
     const view = ctrl.activeSlot!.view!;
     await executeAction("editor.copyPathReference");
-    expect(
-      popup()
-        .items.map((item) => item.label)
-        .slice(-2),
-    ).toEqual(["Host Link", "Reference"]);
-    expect(popup().items.at(-2)).toMatchObject({
+    expect(popup().items.at(-1)?.label).toBe("Host Link");
+    expect(popup().items.at(-1)).toMatchObject({
       preview: "https://host/a#L1",
       shortcut: shortcutLabel("test.copyLink"),
     });
-    await popup().items.at(-2)!.run();
+    await popup().items.at(-1)!.run();
     expect(run).toHaveBeenCalledOnce();
     // From the first line into the second; then ending at the start of the second line.
     view.dispatch({ selection: { anchor: 0, head: documentText.indexOf("A {}") } });
@@ -335,7 +299,6 @@ describe("editor Copy Path/Reference chooser", () => {
       projectViewFocus: true,
     });
     expect(isActionKeyEnabled(getAction("editor.copyPathReference")!)).toBe(false);
-    expect(isActionKeyEnabled(getAction("project.copyAbsolutePath")!)).toBe(true);
     useContextKeys.setState({ projectViewFocus: false, terminalFocus: true });
     const terminalKey = key();
     window.dispatchEvent(terminalKey);

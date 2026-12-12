@@ -244,6 +244,12 @@ fn document_text(text: &str) -> std::borrow::Cow<'_, str> {
 }
 
 impl LocalHistory {
+    /// Constructs an inactive placeholder without creating or reading history files.
+    pub fn inert(store_dir: &Path, project_root: &Path) -> Self {
+        let key = blake3::hash(project_root.to_string_lossy().as_bytes()).to_hex();
+        Self { dir: store_dir.join(&key.as_str()[..16]), state: Mutex::default() }
+    }
+
     pub fn open(store_dir: &Path, project_root: &Path) -> IdeResult<Self> {
         let key = blake3::hash(project_root.to_string_lossy().as_bytes()).to_hex();
         let dir = store_dir.join(&key.as_str()[..16]);

@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { executeAction, getAction } from "@/platform/actions";
-import { resolveActionId } from "@/features/vim/rc";
 import { _setFocusedCellEditor } from "@/editor/api";
 import type { EditorView } from "@codemirror/view";
 import { useContextKeys } from "@/platform/context";
@@ -48,9 +47,6 @@ describe("File › File Properties › Line Separators", () => {
     expect(getAction("file.lineSeparators.crLf")).toMatchObject({ title: "CRLF - Windows (\\r\\n)", category: "File" });
     expect(getAction("file.lineSeparators.lf")).toMatchObject({ title: "LF - Unix and macOS (\\n)", category: "File" });
     expect(getAction("file.lineSeparators.cr")).toMatchObject({ title: "CR - Classic Mac OS (\\r)", category: "File" });
-    expect(resolveActionId("ConvertToWindowsLineSeparators")).toBe("file.lineSeparators.crLf");
-    expect(resolveActionId("ConvertToUnixLineSeparators")).toBe("file.lineSeparators.lf");
-    expect(resolveActionId("ConvertToMacLineSeparators")).toBe("file.lineSeparators.cr");
   });
 
   it("converts the active file and marks it modified, then back", async () => {

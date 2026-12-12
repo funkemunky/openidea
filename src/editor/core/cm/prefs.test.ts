@@ -5,7 +5,6 @@ import { codeSoftWraps, indentPastedText, matchesFilePatterns, softWrapActive } 
 import { detectIndent, effectiveIndent, prefsOf, wrapExtension } from "./setup";
 import { ModifiedRanges, saveCleanupChanges } from "../model/document";
 import { enforceTabLimit, initialTabsState, openTab } from "../model/tabs";
-import { matchesCase } from "@/editor/lsp/completion";
 import { DEFAULT_SETTINGS } from "@/features/settings/model/schema";
 import type { EditorSettings } from "@/platform/ipc";
 
@@ -105,12 +104,5 @@ describe("editor settings behaviour", () => {
     }
     s = enforceTabLimit(s, pane, 2, "unchanged", (t) => t.input.path === "a", ids[2]);
     expect(s.panes[pane]!.tabs.map((t) => t.input.key)).toEqual(["a", "c"]);
-  });
-
-  it("matches completion case", () => {
-    expect(matchesCase("String", "s", "first")).toBe(false);
-    expect(matchesCase("string", "s", "first")).toBe(true);
-    expect(matchesCase("toString", "tS", "all")).toBe(true);
-    expect(matchesCase("tostring", "tS", "all")).toBe(false);
   });
 });

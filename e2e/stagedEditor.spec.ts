@@ -1,234 +1,5 @@
-import type { Page } from "@playwright/test";
 import type { EditorView } from "@codemirror/view";
-import { expect, fieldText, ipcCalls, openFromTree, stubDesktop, test } from "./fixtures";
-
-test("edits the staged version and keeps an unsaved draft when the index changes", async ({ workbench: page }) => {
-  const root = "/dev/acme-api";
-  const path = `${root}/build.gradle.kts`;
-  await openFromTree(page, "build.gradle.kts");
-  await stubDesktop(page);
-  await page.evaluate(
-    async ({ root, path }) => {
-      let text = "val staged = 1\n";
-      let version = "one";
-      const h = window.__ipc.handlers;
-      h.vcs_roots = () => [{ root, head: "main", headCommit: "1111111" }];
-      h.vcs_branch_info = () => ({ head: "main", headCommit: "1111111", operation: null });
-      h.vcs_status = () => [{ path, relPath: "build.gradle.kts", staged: "modified", unstaged: "modified" }];
-      h.vcs_staged_text = () => ({ text, version });
-      h.vcs_file_at = (args) => (args.rev === ":0" ? text : "val committed = 0\n");
-      h.fs_read_text = () => "val working = 4\n";
-      h.vcs_diff_hunks = () => [];
-      h.vcs_save_staged_text = (args) => {
-        if (args.path !== path || args.version !== version) {
-          throw { kind: "outOfSync", message: "The staged version changed on disk" };
-        }
-        text = String(args.text);
-        version = "saved";
-        return version;
-      };
-      h.test_restage = () => {
-        text = "val external = 3\n";
-        version = "external";
-      };
-      const project = "/src/platform/project.ts";
-      const { useProject } = await import(/* @vite-ignore */ project);
-      useProject.setState((s: { settings: Record<string, unknown> }) => ({
-        settings: {
-          ...s.settings,
-          vcs: { git: { stagingArea: true }, commit: { nonModal: true }, diffAsEditorTab: true },
-        },
-      }));
-      const store = "/src/features/vcs/store.ts";
-      const { useVcs, refreshNow } = await import(/* @vite-ignore */ store);
-      useVcs.setState({ available: true, root, repo: root, branchesLoaded: false, stashesLoaded: false });
-      await refreshNow();
-    },
-    { root, path },
-  );
-
-  await page.keyboard.press("Meta+k");
-  const changes = page.getByRole("tree", { name: "Changes", exact: true });
-  const staged = changes.getByRole("treeitem", { name: "Staged Changes", exact: false }).first();
-  await expect(staged).toBeVisible();
-  await changes.getByText("build.gradle.kts", { exact: true }).first().click({ button: "right" });
-  await page.getByRole("menuitem", { name: /^Jump to Source/ }).click();
-  const editor = page.getByRole("textbox", { name: "Staged version editor" });
-  const tab = page.getByRole("tab", { name: /Staged: build\.gradle\.kts/ });
-  await expect(tab).toHaveAttribute("aria-selected", "true");
-  await expect(editor).toContainText("val staged = 1");
-  await editor.fill("val staged = 2\n");
-  await editor.press("Meta+s");
-  await expect
-    .poll(() => ipcCalls(page, "vcs_save_staged_text"))
-    .toEqual([{ path, text: "val staged = 2\n", version: "one" }]);
-  await expect.poll(() => ipcCalls(page, "doc_save")).toEqual([]);
-
-  await editor.fill("val draft = 4\n");
-  await page.evaluate(() => window.__ipc.handlers.test_restage?.({}));
-  await editor.press("Meta+s");
-  await expect(page.getByText("The staged version changed on disk", { exact: true }).first()).toBeVisible();
-  await expect(editor).toContainText("val draft = 4");
-  await page.getByRole("button", { name: "Reload Staged Version", exact: true }).click();
-  await page.getByRole("dialog", { name: "Reload Staged Version" }).getByRole("button", { name: "Reload" }).click();
-  await expect(editor).toContainText("val external = 3");
-
-  await page.getByRole("button", { name: "Compare", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Compare with HEAD", exact: true }).click();
-  await expect(page.getByRole("tab", { name: /HEAD ↔ Staged \(index\)/ })).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator(".cm-editor:visible .cm-content").filter({ hasText: "val committed = 0" })).toBeVisible();
-  await expect(page.locator(".cm-editor:visible .cm-content").filter({ hasText: "val external = 3" })).toBeVisible();
-
-  await tab.click();
-  await page.getByRole("button", { name: "Compare", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Compare with Local Version", exact: true }).click();
-  const workingDiff = page.getByRole("tab", { name: /Staged \(index\) ↔ Local Version/ });
-  await expect(workingDiff).toHaveAttribute("aria-selected", "true");
-  await tab.click();
-
-  await page.getByRole("button", { name: "Show Local Version" }).click();
-  const localTab = page.getByRole("tab", { name: "build.gradle.kts", exact: true });
-  await expect(localTab).toHaveAttribute("aria-selected", "true");
-  await localTab.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Compare with Staged Version", exact: true }).click();
-  await expect(workingDiff).toHaveAttribute("aria-selected", "true");
-
-  await tab.click();
-  await page.getByRole("button", { name: "Compare", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Compare Three Versions", exact: true }).click();
-  const headPane = page.locator('.cm-content[aria-label="HEAD"]:visible');
-  const indexPane = page.locator('.cm-content[aria-label="Staged (index)"]:visible');
-  const localPane = page.locator('.cm-content[aria-label="Local Version"]:visible');
-  await expect(headPane).toContainText("val committed = 0");
-  await expect(indexPane).toContainText("val external = 3");
-  await expect(localPane).not.toBeEmpty();
-  const indexHeading = page.getByTitle(`Staged (index) ${path}`, { exact: true });
-  await expect(indexHeading.getByText("build.gradle.kts", { exact: true })).toBeVisible();
-  await expect(indexHeading.getByText("Staged (index)", { exact: true })).toBeVisible();
-  const working = await localPane.textContent();
-
-  await page.getByRole("button", { name: "Unstage Change", exact: true }).click();
-  await expect(indexPane).toContainText("val committed = 0");
-  await expect
-    .poll(() => ipcCalls(page, "vcs_save_staged_text"))
-    .toEqual([
-      { path, text: "val staged = 2\n", version: "one" },
-      { path, text: "val draft = 4\n", version: "saved" },
-      { path, text: "val committed = 0\n", version: "external" },
-    ]);
-
-  await page.getByRole("button", { name: "Stage Change (git add hunk)", exact: true }).click();
-  await expect.poll(async () => (await ipcCalls(page, "vcs_save_staged_text")).length).toBe(4);
-  await expect(indexPane).toHaveText(working ?? "");
-  await expect(localPane).toHaveText(working ?? "");
-  await expect.poll(() => ipcCalls(page, "doc_save")).toEqual([]);
-});
-
-for (const comparison of ["three-way", "two-way", "local"] as const) {
-  test(`shares index drafts with the ${comparison} diff and keeps them on a failed close`, async ({
-    workbench: page,
-  }) => {
-    await checkSharedIndexDraft(page, comparison);
-  });
-}
-
-async function checkSharedIndexDraft(page: Page, comparison: "three-way" | "two-way" | "local") {
-  const root = "/dev/acme-api";
-  const path = `${root}/build.gradle.kts`;
-  await openFromTree(page, "build.gradle.kts");
-  await stubDesktop(page);
-  await page.evaluate(
-    async ({ root, path }) => {
-      let text = "val staged = 1\n";
-      let version = "one";
-      const h = window.__ipc.handlers;
-      h.vcs_roots = () => [{ root, head: "main", headCommit: "1111111" }];
-      h.vcs_branch_info = () => ({ head: "main", headCommit: "1111111", operation: null });
-      h.vcs_status = () => [{ path, relPath: "build.gradle.kts", staged: "modified", unstaged: "modified" }];
-      h.vcs_file_at = (args) => (args.rev === ":0" ? text : "val head = 0\n");
-      h.vcs_staged_text = () => ({ text, version });
-      h.vcs_save_staged_text = (args) => {
-        if (args.path !== path || args.version !== version)
-          throw { kind: "outOfSync", message: "The staged version changed on disk" };
-        text = String(args.text);
-        version = "saved";
-        return version;
-      };
-      h.test_restage = () => {
-        text = "val external = 4\n";
-        version = "external";
-      };
-      const project = "/src/platform/project.ts";
-      const { useProject } = await import(/* @vite-ignore */ project);
-      useProject.setState((s: { project: Record<string, unknown>; settings: Record<string, unknown> }) => ({
-        project: { ...s.project, isGit: true },
-        settings: { ...s.settings, files: { autoSave: false }, vcs: { git: { stagingArea: true } } },
-      }));
-      const store = "/src/features/vcs/store.ts";
-      await (await import(/* @vite-ignore */ store)).refreshNow();
-      const actions = "/src/platform/actions.ts";
-      await (await import(/* @vite-ignore */ actions)).executeAction("vcs.showStagedVersion", path);
-    },
-    { root, path },
-  );
-  const staged = page.locator('.cm-content[aria-label="Staged version editor"]');
-  await expect(staged).toContainText("val staged = 1");
-  const compare = () =>
-    page.evaluate(
-      async ({ path, comparison }) => {
-        const input = "/src/features/vcs/diffInput.ts";
-        const dialog = "/src/features/vcs/diffDialog.tsx";
-        const { stagingGutterDiffData, workingDiffData } = await import(/* @vite-ignore */ input);
-        const data =
-          comparison === "three-way"
-            ? stagingGutterDiffData(path)
-            : { ...workingDiffData(path, 0, comparison === "local" ? "unstaged" : "staged"), mode: "split" };
-        (await import(/* @vite-ignore */ dialog)).openDiffDialog(data);
-      },
-      { path, comparison },
-    );
-  await compare();
-  const modal = page.getByRole("dialog", { name: /build\.gradle\.kts.*Staged/ });
-  const index = modal.locator('.cm-content[aria-label="Staged (index)"]');
-  await expect(index).toBeEditable();
-  await index.fill("val draft = 2\n");
-  await expect(staged).toContainText("val draft = 2");
-  if (comparison === "two-way") {
-    await modal.getByRole("button", { name: "Unified Viewer", exact: true }).click();
-    await expect(modal.locator(".cm-content")).toHaveCount(1);
-    await expect(index).toBeEditable();
-    await expect(index).toContainText("val draft = 2");
-  }
-  await index.press("Meta+z");
-  await expect(staged).toContainText("val staged = 1");
-  await index.press("Meta+Shift+z");
-  await expect(staged).toContainText("val draft = 2");
-  await expect.poll(() => ipcCalls(page, "vcs_save_staged_text")).toEqual([]);
-  const close = modal.getByRole("button", { name: "Close", exact: true }).last();
-  await close.click();
-  await expect(modal).toBeHidden();
-  await expect
-    .poll(() => ipcCalls(page, "vcs_save_staged_text"))
-    .toEqual([{ path, text: "val draft = 2\n", version: "one" }]);
-
-  await compare();
-  await expect(index).toBeEditable();
-  await index.fill("val unsaved = 3\n");
-  await page.evaluate(() => window.__ipc.handlers.test_restage?.({}));
-  await close.click();
-  const error = modal.getByRole("alert").filter({ hasText: "The staged version changed on disk" });
-  await expect(error).toBeVisible();
-  await expect(index).toContainText("val unsaved = 3");
-  await expect(staged).toContainText("val unsaved = 3");
-  await error.getByRole("button", { name: "Reload Staged Version" }).click();
-  await page.getByRole("dialog", { name: "Reload Staged Version" }).getByRole("button", { name: "Reload" }).click();
-  await expect(index).toContainText("val external = 4");
-  await expect(staged).toContainText("val external = 4");
-  await close.click();
-  await expect(modal).toBeHidden();
-  await expect.poll(() => ipcCalls(page, "vcs_save_staged_text")).toHaveLength(2);
-  await expect.poll(() => ipcCalls(page, "doc_save")).toEqual([]);
-}
+import { expect, fieldText, ipcCalls, stubDesktop, test } from "./fixtures";
 
 test("applies individual changes in staging comparisons and rejects a stale index", async ({ workbench: page }) => {
   const path = "/dev/acme-api/build.gradle.kts";
@@ -238,7 +9,6 @@ test("applies individual changes in staging comparisons and rejects a stale inde
   const index = body("index", "HEAD", "index");
   const external = body("external", "HEAD", "index");
   const local = body("index", "draft", "local");
-  await openFromTree(page, "build.gradle.kts");
   await stubDesktop(page);
   await page.evaluate(
     async ({ path, head, index, external }) => {
@@ -279,10 +49,14 @@ test("applies individual changes in staging comparisons and rejects a stale inde
     },
     { path, head, index, external },
   );
-  await page.locator(".cm-content:visible").evaluate((el, local) => {
-    const { view } = (el as HTMLElement & { cmTile: { view: EditorView } }).cmTile;
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: local } });
-  }, local);
+  await page.evaluate(async (path) => {
+    const input = "/src/features/vcs/diffInput.ts";
+    const { openDiff, stagingGutterDiffData } = await import(/* @vite-ignore */ input);
+    await openDiff(stagingGutterDiffData(path, 0));
+  }, path);
+  const localPane = page.locator('.cm-content[aria-label="Local Version"]:visible');
+  await expect(localPane).toBeEditable();
+  await localPane.fill(local);
   const compare = (side: "staged" | "unstaged") =>
     page.evaluate(
       async ({ path, side }) => {
@@ -324,9 +98,7 @@ test("applies individual changes in staging comparisons and rejects a stale inde
   await expect(reverts).toHaveCount(2);
   await reverts.nth(1).click();
   await expect(stage).toHaveCount(1);
-  const working = page.getByRole("tab", { name: "build.gradle.kts", exact: true });
-  await working.click();
-  const editor = page.locator(".cm-editor:visible .cm-content");
+  const editor = page.locator(".cm-editor:visible .cm-content").last();
   await expect(editor).toContainText('val gamma = "index"');
   await expect(editor).toContainText('val alpha = "index"');
   await expect(editor).toContainText('val beta = "draft"');
@@ -339,15 +111,7 @@ test("edits and stages from the index in unified diffs of read-only files", asyn
   const path = `${root}/build.gradle.kts`;
   const body = (a: string, b: string) => `val alpha = "${a}"\nval gap = true\nval beta = "${b}"\n`;
   const staged = body("index", "index");
-  await openFromTree(page, "build.gradle.kts");
   await stubDesktop(page);
-  await page.locator(".cm-content:visible").evaluate(
-    (el, working) => {
-      const { view } = (el as HTMLElement & { cmTile: { view: EditorView } }).cmTile;
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: working } });
-    },
-    body("local", "local"),
-  );
   await page.evaluate(
     async ({ path, root, staged }) => {
       const h = window.__ipc.handlers;
@@ -363,24 +127,34 @@ test("edits and stages from the index in unified diffs of read-only files", asyn
         project: { ...s.project, isGit: true },
         settings: { ...s.settings, files: { autoSave: false }, vcs: { git: { stagingArea: true } } },
       }));
-      const controller = "/src/editor/core/controller.ts";
-      const { editorController } = await import(/* @vite-ignore */ controller);
-      const model = editorController().manager.get(path);
-      if (!model) throw new Error("Missing working document");
-      h.test_set_readonly = ({ readOnly }) => model.setMeta({ readOnly });
-      model.setMeta({ readOnly: true });
-      const store = "/src/features/vcs/store.ts";
-      await (await import(/* @vite-ignore */ store)).refreshNow();
       const input = "/src/features/vcs/diffInput.ts";
-      const dialog = "/src/features/vcs/diffDialog.tsx";
-      const { workingDiffData } = await import(/* @vite-ignore */ input);
-      (await import(/* @vite-ignore */ dialog)).openDiffDialog({
-        ...workingDiffData(path, 2, "unstaged"),
-        mode: "unified",
-      });
+      const { openDiff, stagingGutterDiffData } = await import(/* @vite-ignore */ input);
+      await openDiff(stagingGutterDiffData(path, 0));
     },
     { path, root, staged },
   );
+  const localPane = page.locator('.cm-content[aria-label="Local Version"]:visible');
+  await expect(localPane).toBeEditable();
+  await localPane.fill(body("local", "local"));
+  await expect(localPane).toContainText('val alpha = "local"');
+  await page.evaluate(async (path) => {
+    const h = window.__ipc.handlers;
+    const input = "/src/features/vcs/diffInput.ts";
+    const controller = "/src/editor/core/controller.ts";
+    const { editorController } = await import(/* @vite-ignore */ controller);
+    const model = editorController().manager.get(path);
+    if (!model) throw new Error("Missing working document");
+    h.test_set_readonly = ({ readOnly }) => model.setMeta({ readOnly });
+    model.setMeta({ readOnly: true });
+    const store = "/src/features/vcs/store.ts";
+    await (await import(/* @vite-ignore */ store)).refreshNow();
+    const dialog = "/src/features/vcs/diffDialog.tsx";
+    const { workingDiffData } = await import(/* @vite-ignore */ input);
+    (await import(/* @vite-ignore */ dialog)).openDiffDialog({
+      ...workingDiffData(path, 2, "unstaged"),
+      mode: "unified",
+    });
+  }, path);
   const modal = page.getByRole("dialog", { name: /build\.gradle\.kts.*Staged/ });
   const index = modal.locator('.cm-content[aria-label="Staged (index)"]');
   await expect(index).toBeEditable();
@@ -486,13 +260,6 @@ test("edits and reverts the local pane of a three-version diff without saving th
     .poll(() => ipcCalls(page, "vcs_save_staged_text"))
     .toEqual([{ path, text: body("index", "draft", "index"), version: "1" }]);
   expect(await page.evaluate(() => window.__ipc.handlers.test_saves?.({}))).toBe(0);
-
-  await page.getByRole("button", { name: "Jump to Source", exact: true }).click();
-  const source = page.locator(".cm-content:visible");
-  await expect(source).toContainText('val beta = "draft"');
-  await expect(source).toContainText('val gamma = "index"');
-  await source.press("Meta+s");
-  await expect.poll(() => page.evaluate(() => window.__ipc.handlers.test_saves?.({}))).toBe(1);
 });
 
 test("exports the selected side of the index from the staging tree", async ({ workbench: page }) => {
@@ -747,7 +514,7 @@ test("shows ignored paths on demand without including them in the staging workfl
   const log = tree.getByRole("treeitem", { name: "local.log", exact: true });
   await log.click({ button: "right" });
   const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem", { name: "Jump to Source" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Jump to Source" })).toHaveCount(0);
   await expect(menu.getByRole("menuitem", { name: /Show Diff|^Stage|^Rollback/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
@@ -878,6 +645,7 @@ test("Amend previews the original commit independently of the staged changes", a
         {
           id: "11111111",
           shortId: "11111111",
+          refs: ["HEAD", "main"],
           parents: ["00000000"],
           summary: "Original commit",
           message: "Original commit\n\nDescription",

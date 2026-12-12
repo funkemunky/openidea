@@ -92,9 +92,7 @@ describe("GitHub settings pages", () => {
     expect(screen.getByRole("button", { name: "GitHub account" })).toHaveTextContent("alice-work");
     expect(useGhProjectAccount.getState().status?.configuredAccount).toBe("alice-work");
     expect(
-      screen.getByText(
-        "Passes this account's GH_TOKEN to processes started in this project (terminals, agents, Git, and run configurations).",
-      ),
+      screen.getByText("Passes this account's GH_TOKEN to Git operations for this repository."),
     ).toBeInTheDocument();
   });
 

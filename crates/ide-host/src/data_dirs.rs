@@ -508,9 +508,7 @@ fn local_entries(data: &Path) -> Vec<PathBuf> {
                     }
                 };
                 let name = entry.file_name();
-                let venv = ide_tools::registry::TOOLS.iter().any(|tool| {
-                    name == tool.name && matches!(tool.method, ide_tools::registry::Method::PipVenv { .. })
-                });
+                let venv = entry.path().join("venv").is_dir();
                 if venv {
                     tracing::info!(?name, "leaving non-relocatable legacy tool; reinstall into Local when needed");
                 } else {

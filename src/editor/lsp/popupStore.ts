@@ -2,7 +2,14 @@
 import { create } from "zustand";
 import type { EditorView } from "@codemirror/view";
 import type { CSSProperties } from "react";
-import type { Location, Markup } from "@/bindings";
+import type { IpcPath, Range } from "@/bindings";
+
+interface Location {
+  path: IpcPath;
+  range: Range;
+  uri?: string | null;
+}
+import type { Markup } from "./markdown";
 import type { MenuItem } from "@/ui";
 import type { WorkspaceEditSummary } from "./workspaceEdit";
 
@@ -204,10 +211,6 @@ interface PopupState {
 
 export const useLspPopup = create<PopupState>(() => ({ popup: null, seq: 0, focusSeq: 0 }));
 
-export function focusPopup() {
-  useLspPopup.setState((s) => ({ focusSeq: s.focusSeq + 1 }));
-}
-
 function disposed(popup: LspPopup | null) {
   if (popup?.kind === "list" || popup?.kind === "importsOnPaste") popup.onClose?.();
 }
@@ -222,18 +225,6 @@ export function closePopup() {
   const previous = useLspPopup.getState().popup;
   useLspPopup.setState({ popup: null });
   disposed(previous);
-}
-
-/** Dismiss Project Quick Preview without closing an unrelated editor popup. */
-export function closeFilePreview() {
-  if (useLspPopup.getState().popup?.kind === "filePreview") closePopup();
-}
-
-/** Replaces the open popup's state without remounting it (doc history, definition switching). */
-export function updatePopup<K extends LspPopup["kind"]>(kind: K, patch: Partial<Extract<LspPopup, { kind: K }>>): void {
-  const current = useLspPopup.getState().popup;
-  if (current?.kind !== kind) return;
-  useLspPopup.setState({ popup: { ...current, ...patch } as LspPopup });
 }
 
 /** Screen point just below `pos` (falls back to the editor's top-left). */

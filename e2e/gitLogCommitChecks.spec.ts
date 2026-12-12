@@ -118,7 +118,7 @@ test("shows GitHub check statuses for each commit's repository", async ({ workbe
   const linked = page.getByRole("option", { name: /Linked repository commit/ });
   await expect(primary).toBeVisible();
   expect(await ipcCalls(page, "gh_api")).toEqual([]);
-  await page.getByRole("button", { name: "View Options" }).first().click();
+  await page.getByTestId("commits").getByRole("button", { name: "View Options" }).click();
   await page.getByRole("menuitem", { name: "Columns", exact: true }).hover();
   await page.getByRole("menuitemcheckbox", { name: "GitHub Commit Checks" }).click({ timeout: 4000 });
   await expect(primary.getByRole("button", { name: "Checks passed" })).toBeVisible();

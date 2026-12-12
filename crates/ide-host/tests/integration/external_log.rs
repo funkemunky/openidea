@@ -33,7 +33,7 @@ async fn external_history_is_readable_and_never_becomes_a_write_target() {
     git(&external, &["commit", "-m", "delete"]);
     let head = git(&external, &["rev-parse", "HEAD"]);
     let host = Host::new(common::host_config(&base));
-    // A standalone editor needs no project, indexer, or writable VCS root.
+    // A standalone log needs no project or writable VCS root.
     vcs::vcs_open_external_log(&host, "standalone", external.clone()).await.unwrap();
     let standalone = vcs::vcs_log(&host, "standalone", Some(external.clone()), Default::default()).await.unwrap();
     assert_eq!(standalone[0].id, head);
@@ -54,9 +54,7 @@ async fn external_history_is_readable_and_never_becomes_a_write_target() {
         vec!["deleted.txt"]
     );
     assert!(host.project("standalone").is_err());
-    host.trust.decide(&external, false, false).unwrap();
-    let restricted = host.open_project("restricted", &external).unwrap();
-    assert!(!restricted.is_trusted());
+    host.open_project("restricted", &external).unwrap();
     vcs::vcs_open_external_log(&host, "restricted", external.clone()).await.unwrap();
     let restricted_log = vcs::vcs_log(
         &host,
@@ -93,7 +91,6 @@ async fn external_history_is_readable_and_never_becomes_a_write_target() {
     let reloaded = vcs::revision_virtual_document(&host, "standalone", &uri, Some("utf-16le")).await.unwrap();
     assert_eq!(reloaded.encoding, "utf-16le");
     assert_ne!(reloaded.text, document.text);
-    host.trust.decide(&root, true, false).unwrap();
     let project = host.open_project("main", &root).unwrap();
     assert!(vcs::vcs_log(&host, "main", Some(external.clone()), Default::default()).await.is_err());
     vcs::vcs_open_external_log(&host, "main", external.clone()).await.unwrap();
@@ -140,7 +137,6 @@ async fn revision_images_use_the_selected_git_blob_and_window() {
     assert_eq!(read("standalone", &old, &first).await.unwrap().as_deref(), Some("data:image/png;base64,iQD/"));
     assert!(read("another-window", &old, &first).await.is_err());
 
-    host.trust.decide(&root, false, false).unwrap();
     host.open_project("project", &root).unwrap();
     assert_eq!(read("project", &new, "HEAD").await.unwrap().as_deref(), Some("data:image/webp;base64,//4="));
     assert_eq!(read("project", &new, ":0").await.unwrap().as_deref(), Some("data:image/webp;base64,AIA="));

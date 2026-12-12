@@ -1,6 +1,6 @@
 import { attachDocument } from "@/editor/api";
 import { call, commands } from "@/platform/ipc";
-import { isSvgPath } from "@/features/viewers/fileKinds";
+import { isSvgPath } from "@/platform/fileTypes";
 import { maybeEditorService } from "@/workbench/contributions";
 import { stagedDocumentAtPath } from "./stagedDocument";
 import { isIndex, type DiffData, type DiffSide } from "./diffInput";

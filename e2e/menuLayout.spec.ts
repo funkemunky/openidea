@@ -1,36 +1,4 @@
-import { expect, openFromTree, test } from "./fixtures";
-
-test("keyboard navigation reveals items in a short Git submenu", async ({ workbench: page }) => {
-  await page.setViewportSize({ width: 650, height: 390 });
-  const editor = await openFromTree(page, "README.md");
-  await editor.locator(".cm-content").click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Git", exact: true }).hover();
-  const last = page.getByRole("menuitem", { name: "Get from Version Control…", exact: true });
-  const popup = last.locator("xpath=ancestor::*[@data-popup][1]");
-  const first = popup.locator('[role="menuitem"]:not([aria-disabled="true"])').first();
-  await expect(popup).toHaveAttribute("data-positioned", "true");
-  await expect(first).toBeFocused();
-  expect(await popup.evaluate((el) => el.scrollHeight)).toBeGreaterThan(await popup.evaluate((el) => el.clientHeight));
-
-  await page.keyboard.press("End");
-  await expect(last).toBeFocused();
-  await expect(last).toBeInViewport({ ratio: 1 });
-  await expect.poll(() => popup.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-
-  const scroll = await popup.evaluate((el) => el.scrollTop);
-  await popup.evaluate((el) => (el.scrollTop = 0));
-  await page.keyboard.press("End");
-  await expect(last).toBeInViewport({ ratio: 1 });
-  await expect.poll(() => popup.evaluate((el) => el.scrollTop)).toBe(scroll);
-
-  await page.keyboard.press("Home");
-  await expect(first).toBeFocused();
-  await expect(first).toBeInViewport({ ratio: 1 });
-  await expect.poll(() => popup.evaluate((el) => el.scrollTop)).toBeLessThan(scroll);
-  await page.keyboard.press("ArrowLeft");
-  await expect(last).toBeHidden();
-  await expect(page.getByRole("menuitem", { name: "Git", exact: true })).toBeFocused();
-});
+import { expect, test } from "./fixtures";
 
 test("shortcut ends align on a menu level with submenus", async ({ workbench: page }) => {
   await page.setViewportSize({ width: 390, height: 480 });

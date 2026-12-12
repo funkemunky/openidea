@@ -356,14 +356,6 @@ export async function compareChangesWithLocal(changes: readonly LogChange[], sid
   if (diffs.length) await openVcsDiff(withChain(diffs, 0));
 }
 
-/** Jump to Source: the working file. */
-export async function openChangeSource(change: LogChange) {
-  if (change.readOnly) return;
-  const path = absolutePath(change.path, change.repo);
-  const kind = await call(commands.fsEntryKind(path)).catch(() => null);
-  if (kind === "file") await editorService().openFile(path, { focus: true });
-}
-
 /**
  * Open Repository Version: files that exist after the change. Directory rows are flattened
  * to their files before actions run; readOnly prevents working-tree edits, not revision viewing.

@@ -1,15 +1,17 @@
-import { expect, openFromTree, stubDesktop, test } from "./fixtures";
+import { expect, openChangedFile, stubDesktop, test } from "./fixtures";
 
 /** Set when capturing the pre-fix state: skip the selection assertion, just screenshot. */
 const before = !!process.env.OPENIDEA_E2E_BEFORE;
 const shots = process.env.OPENIDEA_E2E_SHOTS ?? "test-results";
 
 test("opening a commit from the blame gutter preselects the annotated file", async ({ workbench: page }) => {
-  const editor = await openFromTree(page, "build.gradle.kts");
+  await page.evaluate(() =>
+    localStorage.setItem("openidea.vcs.diffOptions", JSON.stringify({ mode: "split", collapse: false })),
+  );
+  const editor = await openChangedFile(page, "build.gradle.kts");
   await stubDesktop(page);
   await page.evaluate(async () => {
     const root = "/dev/acme-api";
-    const file = `${root}/build.gradle.kts`;
     const id = (n: number) => String(n).repeat(40);
     const lines = [
       {
@@ -67,11 +69,10 @@ test("opening a commit from the blame gutter preselects the annotated file", asy
     const contextModule = "/src/platform/context.ts";
     const { setContext } = await import(/* @vite-ignore */ contextModule);
     setContext("vcsAvailable", true);
-    const actionsModule = "/src/platform/actions.ts";
-    const { executeAction } = await import(/* @vite-ignore */ actionsModule);
-    await executeAction("vcs.annotate", file);
   });
 
+  await editor.locator(".cm-content").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Annotate with Git Blame", exact: true }).click();
   // A click on the blame gutter navigates to the commit of the annotated line…
   const gutter = editor.locator(".cm-vcs-blame");
   await gutter.locator("[data-commit]").filter({ hasText: "3 May 2026" }).first().click();

@@ -43,11 +43,7 @@ test("suggests and configures a project-scoped GitHub account in Settings › Ve
 
   await dialog.getByRole("button", { name: "Use alice-work for this project" }).click();
   await expect(select).toContainText("alice-work");
-  await expect(
-    dialog.getByText(
-      "Passes this account's GH_TOKEN to processes started in this project (terminals, agents, Git, and run configurations).",
-    ),
-  ).toBeVisible();
+  await expect(dialog.getByText("Passes this account's GH_TOKEN to Git operations for this repository.")).toBeVisible();
   expect(await ipcCalls(page, "gh_set_project_account")).toEqual([{ account: "alice-work" }]);
 });
 

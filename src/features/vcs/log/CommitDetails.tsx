@@ -609,7 +609,7 @@ export function CommitDetails({ commits, fileHistory = false }: { commits: Commi
               }}
               onJumpToSource={(n, sel) => {
                 const files = sel.has(n.key) ? filesUnder(tree, sel) : filesUnder([n]);
-                void executeAction("vcs.log.changes.jumpToSource", files);
+                void showChangesDiff(files);
               }}
               onContextMenu={onFileMenu}
               aria-label="Changed files"
@@ -667,12 +667,6 @@ export function changesMenu(changes: LogChange[], source?: { commit: Commit; tot
       disabled: !one?.before || one.readOnly,
     },
     { kind: "separator" },
-    {
-      kind: "action",
-      action: "vcs.log.changes.jumpToSource",
-      arg: changes,
-      disabled: !changes.some((c) => c.after && !c.readOnly),
-    },
     {
       kind: "action",
       action: "vcs.log.changes.openRepositoryVersion",

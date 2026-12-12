@@ -14,7 +14,6 @@ export const RUST_BENCHMARKS: Readonly<Record<string, readonly string[]>> = {
     "text/text_for_save_crlf_1mb",
     "text/diff_one_edit_5mb",
   ],
-  "ide-lsp": ["lsp/did_change_incremental_1mb"],
   "ide-language": [
     "syntax_2mb/outline_uncached",
     "syntax_2mb/folding_uncached",
@@ -24,47 +23,11 @@ export const RUST_BENCHMARKS: Readonly<Record<string, readonly string[]>> = {
     "syntax_2mb/folding_after_keystroke_incremental",
     "syntax_2mb/outline_after_keystroke_incremental",
   ],
-  "ide-index": [
-    "index_100k/find_files/ordcon",
-    "index_100k/find_files/src/user",
-    "index_100k/find_files/PaymentService",
-    "index_100k/find_files/zzzz",
-    "index_100k/find_files/a",
-    "index_100k/find_dirs/util",
-    "index_100k/find_dirs/src/ui",
-    "index_100k/find_dirs/a",
-    "index_100k/find_symbols/OCo",
-    "index_100k/find_symbols/invoiceRepo",
-    "index_100k/find_symbols/renderView",
-    "index_100k/find_symbols/q",
-    "index_100k/find_symbols_types/UsSe",
-    "startup_20k/reopen_wait_idle",
-  ],
-  "ide-search": [
-    "search_5k/literal",
-    "search_5k/regex",
-    "search_5k/dense_limit",
-    "search_dense_files/24x40k_limit",
-    "search_excluded_subtrees/5k_dependencies",
-    "search_long_line/1mb",
-    "search_long_line/5mb",
-    "search_long_line/20mb",
-  ],
-  "ide-host": ["plugins/load_50", "plugins/cold_activation", "plugins/syntax_highlights_2k_lines"],
-  "ide-heap": ["heap/index_1m_objects", "heap/dominators_1m_random"],
 };
 
 const OBSERVE_ONLY: Readonly<Record<string, true>> = {
   "syntax_2mb/outline_uncached": true,
   "syntax_2mb/folding_uncached": true,
-  "lsp/did_change_incremental_1mb": true,
-  "index_100k/find_files/zzzz": true,
-  "index_100k/find_symbols/renderView": true,
-  "startup_20k/reopen_wait_idle": true,
-  "search_excluded_subtrees/5k_dependencies": true,
-  "search_long_line/1mb": true,
-  "search_long_line/5mb": true,
-  "search_long_line/20mb": true,
 };
 
 export function selectRustPackages(packages: readonly string[] = Object.keys(RUST_BENCHMARKS)): string[] {

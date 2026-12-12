@@ -14,17 +14,11 @@ export * from "./Toolbar";
 export {
   CHANGES_DRAG,
   FILES_DRAG,
-  REMOTE_FILES_DRAG,
   dragRequiresAlt,
   beginDrag,
-  dragSession,
-  dropZoneAt,
-  isOutsideWindow,
   registerDropTarget,
   setDragRequiresAlt,
   startPointerDrag,
-  type DragSession,
-  type DropEdge,
 } from "./pointerDrag";
 export * from "./Tree";
 export * from "./List";
@@ -43,10 +37,9 @@ export * from "./BarButton";
 export { lazyComponent, lazyWhen, prefetchLazyComponents, type LazyComponent } from "./lazy";
 export { Given, T } from "./T";
 export { selectableText, copyMenuFor, copyText, textFieldMenuFor } from "./selectableText";
-export { selectReadingPane, useSelectionBoundary, useSelectionVisibility } from "./useSelectionBoundary";
-export { lockDragCursor, type DragCursor } from "./dragCursor";
+export { selectReadingPane, useSelectionVisibility } from "./useSelectionBoundary";
+export { lockDragCursor } from "./dragCursor";
 export { useSanitizedField } from "./useSanitizedField";
 export { useFrozenWhileWindowResizes } from "./useFrozenWhileWindowResizes";
 export * from "./rowSelection";
 export * from "./LogPane";
-export * from "./Chip";

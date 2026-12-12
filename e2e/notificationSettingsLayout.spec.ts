@@ -48,7 +48,7 @@ test("notification groups follow settings search and keep edits per group", asyn
   const versionControlLog = dialog.getByRole("checkbox", { name: "Show Version Control in tool window" });
 
   await list.press("ArrowDown");
-  await expect(list.getByRole("option", { name: "Language Servers" })).toHaveAttribute("aria-selected", "true");
+  await expect(list.getByRole("option").nth(1)).toHaveAttribute("aria-selected", "true");
   await search.fill("Version Control");
   await dialog.getByRole("treeitem", { name: "Notifications", exact: true }).click();
   await expect(list.getByRole("option", { name: "Version Control", exact: true })).toHaveAttribute(

@@ -5,12 +5,10 @@
  * handle their drops themselves.
  */
 import { executeAction } from "@/platform/actions";
-import { call, commands, isTauri } from "@/platform/ipc";
 import { isDraggingOut } from "@/platform/dragOut";
-import { useProject } from "@/platform/project";
-import { isRemoteWindow } from "@/platform/remote";
-import { nativeDropPoint } from "@/platform/nativeDrop";
+import { call, commands } from "@/platform/ipc";
 import { ipcPath } from "@/platform/paths";
+import { useProject } from "@/platform/project";
 import { editorService, OWNS_FILE_DROP } from "./contributions";
 
 const OWNER_ATTR = Object.keys(OWNS_FILE_DROP)[0]!;
@@ -69,29 +67,6 @@ export function handleFileDrop(
   if (isDraggingOut()) return Promise.resolve();
   for (const handler of fileDropHandlers) if (paths.length && handler(paths, x, y)) return Promise.resolve();
   const { project, lightEdit } = useProject.getState();
-  if (!paths.length || !(project || lightEdit) || isRemoteWindow() || dropOwnedAt(x, y)) return null;
+  if (!paths.length || !(project || lightEdit) || dropOwnedAt(x, y)) return null;
   return openDropped(paths, deps);
-}
-
-export function installFileDrop(): () => void {
-  if (!isTauri()) return () => {};
-  let unlisten: (() => void) | undefined;
-  let disposed = false;
-  void import("@tauri-apps/api/webview").then(({ getCurrentWebview }) =>
-    getCurrentWebview()
-      .onDragDropEvent((event) => {
-        const p = event.payload;
-        if (p.type !== "drop") return;
-        const { x, y } = nativeDropPoint(p.position);
-        void handleFileDrop(p.paths, x, y);
-      })
-      .then((u) => {
-        if (disposed) u();
-        else unlisten = u;
-      }),
-  );
-  return () => {
-    disposed = true;
-    unlisten?.();
-  };
 }

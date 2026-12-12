@@ -1,6 +1,5 @@
 import { useId, useState } from "react";
 import { Button, Checkbox, Dialog, Icon, Popup, T, Tree, fileIconName } from "@/ui";
-import { projectFs } from "@/features/project-tree/fs";
 import { openDialog } from "./dialogs";
 import { dirName, relTo, stripSlash } from "./model";
 import { repoName, repoOf } from "./store";
@@ -180,7 +179,7 @@ function PathFilterDialog({
           (a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name),
         );
       } else
-        entries = (await projectFs(root).readDir(node.path))
+        entries = (await call(commands.fsReadDir(node.path)))
           .filter((entry) => entry.name !== ".git")
           .map((entry) => ({ name: entry.name, path: entry.path, directory: entry.kind === "dir" }));
       setListings((before) => new Map(before).set(node.path, entries));

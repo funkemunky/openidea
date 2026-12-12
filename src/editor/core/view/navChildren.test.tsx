@@ -1,6 +1,6 @@
+import type { OutlineItem } from "@/editor/core/outlineTypes";
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { OutlineItem } from "@/platform/ipc";
 
 const openFile = vi.fn(async () => {});
 vi.mock("../controller", () => ({

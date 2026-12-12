@@ -1,9 +1,10 @@
+import type { OutlineItem } from "@/editor/core/outlineTypes";
 /**
  * Navigation bar popup (⌘↑) model: the path of the active file as segments
  * (project › dirs › file › symbols at the caret) and the child list of a segment.
  */
 import { isIgnoredName } from "@/platform/ignoredNames";
-import type { FileEntry, OutlineItem } from "@/platform/ipc";
+import type { FileEntry } from "@/platform/ipc";
 import { badgeKind, fileIconName } from "@/ui";
 import { fuzzyMatch } from "@/ui/match";
 

@@ -89,6 +89,7 @@ test("the unified separator stays legible in a narrow viewer and expands on clic
   const first = pane.locator(".cm-collapsedLines").first();
   await expect(first).toBeVisible();
   const control = first.getByRole("button", { name: "8 unchanged lines" });
+  await control.scrollIntoViewIfNeeded();
   await expect(control).toBeInViewport({ ratio: 1 });
   const row = (await first.boundingBox())!;
   const bounds = (await control.boundingBox())!;

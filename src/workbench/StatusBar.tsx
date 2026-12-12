@@ -396,6 +396,7 @@ export function BackgroundTasksHost() {
       aria-label={tx("Background tasks")}
       className={styles.taskPopup}
       resizable="both"
+      shiftOnResize
       minWidth={TASK_POPUP_MIN_WIDTH}
       minHeight={TASK_POPUP_MIN_HEIGHT}
       initialSize={size}

@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, openFromTree, test } from "./fixtures";
+import { expect, openChangedFile, test } from "./fixtures";
 
 async function setTabs(page: Page, tabs: Record<string, unknown>) {
   await page.evaluate(async (tabs) => {
@@ -16,8 +16,12 @@ const box = async (locator: Locator) => (await locator.boundingBox())!;
 const closeOf = (tab: Locator) => tab.locator("..").getByRole("button", { name: "Close Tab", exact: true });
 
 test("a close button on the right keeps a narrow slot on every tab", async ({ workbench: page }) => {
-  await openFromTree(page, "README.md");
-  await openFromTree(page, "build.gradle.kts");
+  await openChangedFile(page, "README.md");
+  await page.getByRole("tab", { name: /README\.md/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Pin Tab", exact: true }).click();
+  await page.getByRole("tab", { name: /README\.md/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Unpin Tab", exact: true }).click();
+  await openChangedFile(page, "build.gradle.kts");
   const strip = page.getByRole("tablist", { name: "Editor tabs" });
   const idle = strip.getByRole("tab", { name: "README.md" });
   const label = await box(idle.locator(":scope > span"));
@@ -37,8 +41,8 @@ for (const closeButtonPosition of ["right", "left"]) {
   test(`a dragged tab's ghost keeps the tab's layout, close button ${closeButtonPosition}`, async ({
     workbench: page,
   }) => {
-    await openFromTree(page, "README.md");
-    await openFromTree(page, "build.gradle.kts");
+    await openChangedFile(page, "README.md");
+    await openChangedFile(page, "build.gradle.kts");
     await setTabs(page, { closeButtonPosition });
     const selected = page.getByRole("tablist", { name: "Editor tabs" }).getByRole("tab", { name: "build.gradle.kts" });
     const tab = await box(selected.locator(".."));
@@ -59,8 +63,12 @@ for (const closeButtonPosition of ["right", "left"]) {
 }
 
 test("a close button on the left keeps a narrow slot before the icon", async ({ workbench: page }) => {
-  await openFromTree(page, "README.md");
-  await openFromTree(page, "build.gradle.kts");
+  await openChangedFile(page, "README.md");
+  await page.getByRole("tab", { name: /README\.md/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Pin Tab", exact: true }).click();
+  await page.getByRole("tab", { name: /README\.md/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Unpin Tab", exact: true }).click();
+  await openChangedFile(page, "build.gradle.kts");
   await setTabs(page, { closeButtonPosition: "left" });
   const strip = page.getByRole("tablist", { name: "Editor tabs" });
 
@@ -90,11 +98,15 @@ test("a close button on the left keeps a narrow slot before the icon", async ({ 
 });
 
 test("a pinned editor tab uses the close slot and can be unpinned from it", async ({ workbench: page }) => {
-  await openFromTree(page, "README.md");
-  await openFromTree(page, "build.gradle.kts");
+  await openChangedFile(page, "README.md");
+  await page.getByRole("tab", { name: /README\.md/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Pin Tab", exact: true }).click();
+  await page.getByRole("tab", { name: /README\.md/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Unpin Tab", exact: true }).click();
+  await openChangedFile(page, "build.gradle.kts");
   const strip = page.getByRole("tablist", { name: "Editor tabs" });
-  const unpinned = strip.getByRole("tab", { name: "build.gradle.kts", exact: true });
-  const pinned = strip.getByRole("tab", { name: "build.gradle.kts Pinned", exact: true });
+  const unpinned = strip.getByRole("tab", { name: /build\.gradle\.kts.*Your version/ });
+  const pinned = strip.getByRole("tab", { name: /build\.gradle\.kts.*Pinned/ });
   const menu = page.getByRole("menu", { name: "Context menu" });
   const pin = async () => {
     await unpinned.click({ button: "right" });

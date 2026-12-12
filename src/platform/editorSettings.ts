@@ -68,23 +68,6 @@ export interface LanguageCodeStyle {
 /** IDEA's SQL word case: To upper / To lower / Do not change. */
 export type SqlWordCase = "upper" | "lower" | "keep";
 
-export interface SqlCaseStyle {
-  keywords: SqlWordCase;
-  identifiers: SqlWordCase;
-}
-
-/** SQL › Case of Code Style; unset, keywords become upper case and identifiers stay as written (IDEA's defaults). */
-export function sqlCaseStyle(prefs: EditorExtras): SqlCaseStyle {
-  return sqlCaseOf(prefs.codeStyle.languages.sql);
-}
-
-/** The SQL › Case of the SQL code style `own`, defaults filled in. */
-export function sqlCaseOf(own: LanguageCodeStyle | undefined): SqlCaseStyle {
-  const pick = (v: unknown, def: SqlWordCase): SqlWordCase =>
-    v === "upper" || v === "lower" || v === "keep" ? v : def;
-  return { keywords: pick(own?.keywordCase, "upper"), identifiers: pick(own?.identifierCase, "keep") };
-}
-
 /**
  * IDEA's per-language Comment Code defaults: line comments at the first column
  * without a space, except where the language's code
@@ -334,19 +317,6 @@ export function coerceLike<T>(raw: unknown, def: T): T {
   if (typeof def === "string") return (typeof raw === "string" ? raw : def) as T;
   return def;
 }
-
-/** IDEA's named font weights (Typography Settings). */
-export const FONT_WEIGHTS: ReadonlyArray<readonly [number, string]> = [
-  [100, "Thin"],
-  [200, "ExtraLight"],
-  [300, "Light"],
-  [400, "Regular"],
-  [500, "Medium"],
-  [600, "SemiBold"],
-  [700, "Bold"],
-  [800, "ExtraBold"],
-  [900, "Black"],
-];
 
 /** CSS weight from 100 to 900, rounded to the nearest 50. */
 export function fontWeightOf(raw: unknown, def: number): number {

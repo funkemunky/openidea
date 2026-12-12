@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const openProject = vi.fn();
 const closeProject = vi.fn();
-const connectRemote = vi.fn();
 const UNC = String.raw`\\wsl.localhost\Ubuntu\home\me\app`;
 
 vi.mock("@/platform/ipc", async (orig) => {
@@ -18,10 +17,6 @@ vi.mock("@/platform/ipc", async (orig) => {
     },
   };
 });
-vi.mock("@/platform/remote", async (orig) => {
-  const real = await orig<typeof import("@/platform/remote")>();
-  return { ...real, connectRemote: (t: unknown, p: string) => connectRemote(t, p) };
-});
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ label: "main" }) }));
 vi.mock("@/platform/project", async (orig) => {
   const real = await orig<typeof import("@/platform/project")>();
@@ -34,7 +29,6 @@ const { provideStartupLaunch, useProject } = await import("@/platform/project");
 beforeEach(() => {
   openProject.mockReset();
   closeProject.mockReset().mockResolvedValue(undefined);
-  connectRemote.mockReset();
   useProject.setState({ project: null, lightEdit: false });
   sessionStorage.clear();
   localStorage.setItem("openidea.session.openProject", "/p/last");
@@ -82,14 +76,6 @@ describe("reopenLastProject", () => {
     expect(openProject).toHaveBeenCalledWith("/p/last");
   });
 
-  it("restores a session saved as a WSL UNC folder through the distro", async () => {
-    localStorage.setItem("openidea.session.openProject", UNC);
-    provideStartupLaunch(Promise.resolve());
-    await reopenLastProject();
-    expect(connectRemote).toHaveBeenCalledWith({ kind: "wsl", distro: "Ubuntu" }, "/home/me/app");
-    expect(openProject).not.toHaveBeenCalled();
-  });
-
   it("clears the remembered project while reopening and lets the user cancel", async () => {
     let resolveOpen!: () => void;
     openProject.mockImplementation(
@@ -131,29 +117,5 @@ describe("reopenLastProject", () => {
     resolveOpen();
     await promise;
     expect(closeProject).not.toHaveBeenCalled();
-  });
-
-  it("clears reopening immediately when a remote reconnect is cancelled from the workbench", async () => {
-    const { cancelRemoteConnect, useRemoteProgress } = await import("@/platform/remote");
-    localStorage.setItem("openidea.session.openProject", "ssh://box/srv/idea");
-    let rejectConnect!: (err: unknown) => void;
-    connectRemote.mockImplementationOnce(
-      () =>
-        new Promise((_, reject) => {
-          rejectConnect = reject;
-          useRemoteProgress.setState({
-            location: "ssh://box/srv/idea",
-            progress: { stage: "connecting", fraction: null },
-          });
-        }),
-    );
-    provideStartupLaunch(Promise.resolve());
-    const promise = reopenLastProject();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(useSession.getState().reopening).toBe("ssh://box/srv/idea");
-    cancelRemoteConnect();
-    expect(useSession.getState().reopening).toBeNull();
-    rejectConnect({ kind: "cancelled", message: "Remote connection cancelled" });
-    await promise;
   });
 });

@@ -3,49 +3,18 @@
  * the user select and copy text in the Markdown preview, documentation popups,
  * message dialogs and notifications, while chrome stays unselectable.
  */
-import { Text } from "@codemirror/state";
 import { afterEach, describe, expect, it } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderCode, renderMarkup } from "@/editor/lsp/markdown";
-import { MarkdownEditor } from "@/features/viewers/markdown/MarkdownEditor";
-import { useLiveMarkdown } from "@/features/viewers/markdown/live";
-import { useMarkdownModes } from "@/features/viewers/markdown/modes";
 import { Dialog } from "./Dialog";
 import { Toast } from "./Feedback";
 import { selectableText } from "./selectableText";
 
 afterEach(() => {
   cleanup();
-  useLiveMarkdown.setState({}, true);
 });
 
 describe("selectable read-only surfaces", () => {
-  it("Markdown preview (the reported case)", () => {
-    act(() =>
-      useLiveMarkdown.setState({
-        "/p/README.md": {
-          text: Text.of(["# Title", "", "Some *text*"]),
-          topLine: 0,
-          sourceAtEnd: false,
-          scrollSeq: 0,
-          fontZoom: 0,
-          caretLine: 0,
-          caretSeq: 0,
-          previewTop: 0,
-        },
-      }),
-    );
-    act(() => useMarkdownModes.setState((s) => ({ byTab: { ...s.byTab, t: "preview" } })));
-    render(
-      <MarkdownEditor path="/p/README.md" tabId="t">
-        <div />
-      </MarkdownEditor>,
-    );
-    const preview = screen.getByRole("document", { name: "Markdown preview" });
-    expect(preview).toHaveClass(selectableText);
-    expect(screen.getByRole("toolbar", { name: "Markdown editor layout" }).closest(`.${selectableText}`)).toBeNull();
-  });
-
   it("documentation markup and code (Quick Documentation, hover, completion docs)", () => {
     expect(renderMarkup({ kind: "plaintext", value: "docs" })).toHaveClass(selectableText);
     expect(renderCode("fn f()", null)).toHaveClass(selectableText);

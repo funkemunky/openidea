@@ -1,16 +1,9 @@
-/**
- * Show Diff over the editor through the VCS Operations popup: it targets the editor's file, not
- * the file the Project view still has selected. Git is stubbed at the IPC layer.
- */
-import { expect, openFromTree, stubDesktop, test } from "./fixtures";
+/** Show Diff targets the file selected in Commit changes. */
+import { expect, stubDesktop, test } from "./fixtures";
 
 const ROOT = "/dev/acme-api";
-const TABLIST = "Editor tabs";
 
-test("Show Diff from the VCS Operations popup opens the editor's file, not the Project view selection", async ({
-  workbench: page,
-}) => {
-  const editor = await openFromTree(page, "build.gradle.kts");
+test("Show Diff opens the selected Commit change", async ({ workbench: page }) => {
   await stubDesktop(page);
   await page.evaluate(async (root) => {
     const changes = ["build.gradle.kts", "README.md"].map((relPath) => ({
@@ -32,17 +25,12 @@ test("Show Diff from the VCS Operations popup opens the editor's file, not the P
     await refreshNow();
   }, ROOT);
 
-  // The Project view keeps README.md selected while the editor goes back to build.gradle.kts.
-  await page.getByRole("treeitem", { name: "README.md", exact: true }).click();
+  const changes = page.getByRole("tree", { name: "Changes", exact: true });
+  await changes.getByText("README.md", { exact: true }).click({ button: "right" });
   await page
-    .getByRole("tablist", { name: TABLIST })
-    .getByRole("tab", { name: "build.gradle.kts", exact: true })
+    .getByRole("menuitem", { name: /^Show Diff/ })
+    .first()
     .click();
-  await editor.locator(".cm-content").click();
-
-  await page.keyboard.press("Control+v");
-  await page.getByRole("menuitem", { name: /Show Diff/ }).click();
-
-  await expect(page.getByRole("tab", { name: "build.gradle.kts (HEAD ↔ Your version)" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "README.md (HEAD ↔ Your version)" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "README.md (HEAD ↔ Your version)" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "build.gradle.kts (HEAD ↔ Your version)" })).toHaveCount(0);
 });

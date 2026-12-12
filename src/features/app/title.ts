@@ -7,7 +7,6 @@ import { useEditorRegistry } from "@/editor/api";
 import { t, useI18n } from "@/platform/i18n";
 import { isTauri } from "@/platform/ipc";
 import { basename, useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 
 export function windowTitle(
   project: string | null | undefined,
@@ -34,7 +33,7 @@ export function installWindowTitle(): () => void {
   const update = () => {
     const { project, settings } = useProject.getState();
     const fullPath = settings?.appearance?.fullPathInTitle === true;
-    const host = useRemote.getState().session?.host ?? null;
+    const host = null;
     const title = windowTitle(
       project?.displayName || project?.name,
       useEditorRegistry.getState().active?.ctx.path,
@@ -47,11 +46,6 @@ export function installWindowTitle(): () => void {
     setNative?.(title);
   };
   update();
-  const unsubs = [
-    useProject.subscribe(update),
-    useEditorRegistry.subscribe(update),
-    useI18n.subscribe(update),
-    useRemote.subscribe(update),
-  ];
+  const unsubs = [useProject.subscribe(update), useEditorRegistry.subscribe(update), useI18n.subscribe(update)];
   return () => unsubs.forEach((u) => u());
 }

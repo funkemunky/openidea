@@ -7,7 +7,6 @@
   "sortPackageJson": false,
   "ignorePatterns": [
     "dist",
-    "mobile/gen",
     "target",
     "src/bindings.ts",
     "docs/snippets/plugin-catalog.jsx",
@@ -17,12 +16,11 @@
     "src/editor/core/cm/astro/parser*.ts",
     "src/editor/core/cm/django/parser*.ts",
     "src/editor/core/cm/freemarker/parser*.ts",
-    "plugins/themes.md",
+    "THEME_TOKENS.md",
     "pnpm-lock.yaml",
     "**/*.toml",
     "fixtures",
     "vendor",
-    "plugins/*/web",
     "crates/**/tests/fixtures"
   ],
   "overrides": [

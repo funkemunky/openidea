@@ -22,9 +22,6 @@ function sources(): Array<{ path: string; text: string }> {
  */
 const PLAIN_TEXT_WRAPS: Record<string, string> = {
   "src/editor/core/cm/prefs.ts": "codeSoftWraps itself",
-  "src/features/plugins/views/logEditor.tsx": "log output",
-  "src/features/services/logEditor.tsx": "log output",
-  "src/features/agents/Composer.tsx": "agent prompt",
   "src/editor/TextField.tsx": "single-value text fields",
 };
 
@@ -44,7 +41,6 @@ it("wraps code views through codeSoftWraps, which keeps the line's indent", { ti
  * word highlights do (`diffWords` in features/vcs/cm.ts).
  */
 const WIDGET_INLINE_BLOCKS: Record<string, { count: number; why: string }> = {
-  "src/features/search/bookmarks/gutter.ts": { count: 1, why: "gutter spacer marker" },
   "src/features/vcs/inlineBlame.ts": { count: 1, why: "inline blame widget at the line end" },
   "src/features/vcs/cm.ts": { count: 1, why: "the 2px bar of a fragment empty on this side (a widget)" },
   "src/features/vcs/mergeGutters.ts": {
@@ -52,7 +48,6 @@ const WIDGET_INLINE_BLOCKS: Record<string, { count: number; why: string }> = {
     why: "the merge panes' 2px bar of a word empty on this side (a widget)",
   },
   "src/editor/core/cm/iconArea.ts": { count: 1, why: "gutter icon spacer" },
-  "src/editor/core/cm/codeLens.ts": { count: 1, why: "inline code lens widget" },
   "src/editor/core/cm/stickyScroll.ts": { count: 1, why: "sticky header, outside the lines" },
   "src/editor/lsp/diagnostics.ts": { count: 1, why: "the zero-width diagnostic point's ::after" },
 };

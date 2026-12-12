@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { act, render, waitFor } from "@testing-library/react";
+import { act } from "@testing-library/react";
 import { history } from "@codemirror/commands";
 import { EditorState, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -15,40 +15,29 @@ import {
   suspendKeyboardDispatch,
 } from "@/platform/keymap";
 import { setFocusedToolWindow } from "@/workbench/toolwindows/store";
-import { _provideCodePreview } from "@/editor/api";
-import { registerNavigationActions } from "@/editor/navigation";
-import { PreviewEditor } from "@/features/todo/PreviewEditor";
-import { CodePreview } from "@/features/search/find/parts";
 import { registerVcsActions } from "@/features/vcs/actions";
 import { viewerBase } from "@/features/vcs/cm";
 import { registerEditorActions } from "./actions";
 import { ipcBackend } from "./backend";
 import { editorBaseKeymap } from "./cm/baseKeymap";
 import { previewExtensions } from "./cm/preview";
-import { activateEmbeddedDocuments } from "./embeddedDocuments";
 
 const TEXT = "one();\ntwo();\n";
 
-// Previews over real document models (attachDocument, codePreviewExtensions) and an in-memory backend.
+// The embedded preview uses the same extensions with an in-memory backend.
 vi.mock("./backend", async (original) => {
   const module = await original<typeof import("./backend")>();
   const text = "one();\ntwo();\n";
   return { ...module, ipcBackend: module.createMemoryBackend({ "/p/todo.ts": text, "/p/find.ts": text }) };
 });
 
-let documents: ReturnType<typeof activateEmbeddedDocuments>;
 const disposers: (() => void)[] = [];
 const views: EditorView[] = [];
 const showDiff = vi.fn();
 
 beforeAll(() => {
   useProject.setState({ settings: { editor: {}, files: { autoSave: false } } as unknown as Settings });
-  documents = activateEmbeddedDocuments();
-  // Editable previews, as editor/core provides them in a project window.
-  _provideCodePreview((path, editable) =>
-    previewExtensions(path, useProject.getState().settings?.editor, ipcBackend, editable),
-  );
-  disposers.push(registerEditorActions(), registerNavigationActions(), registerVcsActions());
+  disposers.push(registerEditorActions({ gitOnly: true }), registerVcsActions());
   // Show Diff with its own `when` / `keyWhen`, recording whether ⌘D / Ctrl+D reached it.
   const diff = getAction("vcs.showDiff") as Action;
   registerAction({ ...diff, run: showDiff });
@@ -65,31 +54,22 @@ afterEach(() => {
 });
 afterAll(async () => {
   disposers.forEach((dispose) => dispose());
-  await documents.dispose();
   applyKeymapSettings(undefined, undefined);
   useProject.setState({ settings: null });
 });
 
-const viewIn = (container: HTMLElement) =>
-  waitFor(() => {
-    const content = container.querySelector<HTMLElement>(".cm-content");
-    if (!content) throw new Error("no editor yet");
-    return EditorView.findFromDOM(content)!;
-  });
-
 /** The workbench as each kind of pane runs in it. */
 const panes = {
-  /** TODO tool window preview (all scope tabs), a text editor tab open behind it. */
-  "TODO preview": async (path = "/p/todo.ts") => {
-    setContext("textEditorActive", true);
-    setFocusedToolWindow("todo");
-    return viewIn(render(<PreviewEditor path={path} line={1} col={0} fallbackLoad={async () => ""} />).container);
-  },
-  /** Find in Files popup (also Search Everywhere, Bookmarks) over a text editor tab. */
-  "Find in Files preview": async () => {
+  "embedded editable preview": async () => {
     setContext("textEditorActive", true);
     setContext("popupOpen", true);
-    return viewIn(render(<CodePreview path="/p/find.ts" line={1} highlights={[]} />).container);
+    const extensions = await previewExtensions("/p/find.ts", useProject.getState().settings?.editor, ipcBackend, true);
+    const view = new EditorView({
+      state: EditorState.create({ doc: TEXT, extensions: [extensions, history(), keymap.of(editorBaseKeymap)] }),
+      parent: document.body.appendChild(document.createElement("div")),
+    });
+    views.push(view);
+    return view;
   },
   /** Editable side of a local change's diff in an editor tab, with the focus key DiffEditor publishes. */
   "diff, editable side": async () => {
@@ -178,8 +158,8 @@ function press(view: EditorView, stroke: string): string {
 }
 
 describe("IDE keys in a preview or diff pane (IntelliJ IDEA keymaps)", () => {
-  // Extend Selection (macOS) / Previous Method (Windows, Linux) need the file editor; Move Line Up and
-  // Duplicate Line need only the view.
+  // Extend Selection is handled by the workbench on macOS. On Windows, the removed Previous
+  // Method action leaves Alt+Up to CodeMirror. Move Line Up and Duplicate Line use the view.
   it.each([
     ["intellij-macos", "Alt+Up", "Alt+Shift+Up", "Meta+D"],
     ["intellij-windows", "Alt+Up", "Alt+Shift+Up", "Ctrl+D"],
@@ -200,7 +180,7 @@ describe("IDE keys in a preview or diff pane (IntelliJ IDEA keymaps)", () => {
         afterEachPane();
       }
       const expected = {
-        [needsEditor]: "one();\ntwo();\n",
+        [needsEditor]: preset === "intellij-windows" ? "two();\none();\n" : "one();\ntwo();\n",
         [moveLineUp]: "two();\none();\n",
         [duplicateLine]: "one();\ntwo();\ntwo();\n",
         "Show Diff": 0,
@@ -232,7 +212,7 @@ describe("CodeMirror's keymap in a preview, in every keymap preset", () => {
 
   it.each(Object.keys(PRESETS))("%s: never edits the text with its own command on such a key", async (preset) => {
     applyKeymapSettings(preset, undefined);
-    const view = await panes["TODO preview"](`/p/${preset}.ts`);
+    const view = await panes["embedded editable preview"]();
     const edited: string[] = [];
     // CodeMirror alone: the IDE's own actions for these keys are covered above.
     const resume = suspendKeyboardDispatch();
@@ -274,10 +254,10 @@ describe("Undo Selection (⌘U / Ctrl+U) where no editor action takes the key", 
       parent: document.body.appendChild(document.createElement("div")),
     });
     views.push(file);
-    const preview = await panes["TODO preview"]("/p/undo-selection.ts");
-    expect({ "file editor": typeThenPress(file, "Ctrl+U"), "TODO preview": typeThenPress(preview, "Ctrl+U") }).toEqual({
+    const preview = await panes["embedded editable preview"]();
+    expect({ "file editor": typeThenPress(file, "Ctrl+U"), preview: typeThenPress(preview, "Ctrl+U") }).toEqual({
       "file editor": TEXT,
-      "TODO preview": TEXT,
+      preview: TEXT,
     });
   });
 });

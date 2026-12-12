@@ -21,9 +21,7 @@ import { NOTIFICATION_GROUPS } from "@/workbench/notificationStore";
 import { ColorSwatches, FormGroup, NumberInput, Row, SearchLabel, Select, Toggle } from "../components/Form";
 import { useLabelMatch, useSearchQuery, useSetting } from "../components/context";
 import {
-  IDLE_LIMITS,
   PROJECT_COLOR_STRENGTH,
-  type Antialiasing,
   type BackgroundImageAnchor,
   type BackgroundImageFill,
   type BackgroundImageValid,
@@ -32,29 +30,22 @@ import {
   type DateFormatValid,
   type NotificationDisplay,
   type NotificationGroupValid,
-  type NavigationBarPosition,
   type OpenProjectIn,
-  PRESENTATION_ASSISTANT_DURATION,
-  type PresentationAssistantPosition,
-  type PresentationAssistantSize,
 } from "../model/behaviorSchema";
 import { labelMatches } from "../model/pages";
 import { ACCENT_PRESETS, LIMITS, type ThemeId } from "../model/schema";
 import type { PageSpec } from "./spec";
-import { HTTP_PROXY_PAGE } from "./httpProxy";
 import styles from "./Behavior.module.css";
 import { LOCALES, SUPPORTED_LOCALES, tx, txPart, useT, useTx } from "@/platform/i18n";
-import { BUILTIN_THEMES, useContributedIconThemes, useContributedSchemes } from "@/platform/themes";
+import { BUILTIN_THEMES, useContributedSchemes } from "@/platform/themes";
 import {
   currentThemeChoice,
-  originDetail,
   previewTheme,
   schemeSelectOptions,
   themeSelectOptions,
   useThemeChoices,
 } from "@/workbench/theme";
 import { themePreview } from "@/workbench/quickSwitch";
-import { selectPage } from "../model/staging";
 
 const BUILTIN_THEME_LABELS = BUILTIN_THEMES.map((t) => t.label);
 
@@ -107,14 +98,7 @@ function ThemeRow() {
     showPicked(shown);
   };
   return (
-    <Row
-      label="Theme"
-      hint={
-        <button type="button" className={styles.link} onClick={() => selectPage("plugins#themes")}>
-          <T>Get more themes</T>
-        </button>
-      }
-    >
+    <Row label="Theme">
       <Select<ConcreteTheme>
         value={shown}
         options={themeSelectOptions(choices, shown)}
@@ -186,28 +170,6 @@ function ColorSchemeRow() {
     <Indented>
       <Row label="Editor color scheme">
         <Select value={scheme} options={options} onChange={setScheme} aria-label="Editor color scheme" />
-      </Row>
-    </Indented>
-  );
-}
-
-/** Plugins' file icon themes; the row shows once one is installed (or still selected). */
-function FileIconThemeRow() {
-  const [value, setValue] = useSetting<string>("appearance.fileIconTheme");
-  const themes = useContributedIconThemes((s) => s.themes);
-  if (!themes.length && !value) return null;
-  const options: SelectOption[] = [
-    { value: "", label: "Default" },
-    ...[...themes]
-      .sort((a, b) => a.label.localeCompare(b.label))
-      .map((t) => ({ value: t.id, label: t.label, detail: originDetail(t) })),
-  ];
-  if (value && !themes.some((t) => t.id === value))
-    options.push({ value, label: value.slice(value.indexOf("/") + 1), detail: "Plugin not enabled" });
-  return (
-    <Indented>
-      <Row label="File icon theme">
-        <Select value={value ?? ""} options={options} onChange={setValue} aria-label="File icon theme" />
       </Row>
     </Indented>
   );
@@ -461,33 +423,6 @@ function SettingsWindowRow() {
   );
 }
 
-const AA_OPTIONS: SelectOption<Antialiasing>[] = [
-  { value: "subpixel", label: "Subpixel" },
-  { value: "greyscale", label: "Greyscale" },
-  { value: "none", label: "No antialiasing" },
-];
-
-const PRESENTATION_SIZE_OPTIONS: SelectOption<PresentationAssistantSize>[] = [
-  { value: "small", label: "Small" },
-  { value: "medium", label: "Medium" },
-  { value: "large", label: "Large" },
-];
-
-const PRESENTATION_POSITION_OPTIONS: SelectOption<PresentationAssistantPosition>[] = [
-  { value: "top-left", label: "Top left" },
-  { value: "top", label: "Top center" },
-  { value: "top-right", label: "Top right" },
-  { value: "bottom-left", label: "Bottom left" },
-  { value: "bottom", label: "Bottom center" },
-  { value: "bottom-right", label: "Bottom right" },
-];
-
-const NAV_BAR_OPTIONS: SelectOption<NavigationBarPosition>[] = [
-  { value: "top", label: "Top" },
-  { value: "statusBar", label: "Status Bar" },
-  { value: "hidden", label: "Don't show" },
-];
-
 const FILL_OPTIONS: SelectOption<BackgroundImageFill>[] = [
   { value: "scale", label: "Scale" },
   { value: "plain", label: "Original size" },
@@ -605,7 +540,7 @@ function ToolWindowsGrid() {
           <BoundToggle
             k="appearance.showToolWindowBadges"
             label="Show tool window badges"
-            hint="Counts on the stripe icons, e.g. changed files or agent tasks needing input"
+            hint="Counts on the stripe icons, e.g. changed files"
           />
         </>
       }
@@ -766,11 +701,7 @@ function LocalDataDirRow() {
       <Row label="Current location">
         <Input className={styles.pathInput} value={info?.current ?? ""} readOnly />
       </Row>
-      <Row
-        label="Custom directory"
-        htmlFor={id}
-        hint="Tools, language servers, indexes and caches live here. Empty means the OS default. Changing it restarts the IDE."
-      >
+      <Row label="Custom directory" htmlFor={id}>
         <Input
           id={id}
           className={styles.pathInput}
@@ -815,37 +746,6 @@ function LocalDataDirRow() {
         <Checkbox label="Move existing data to the new location" checked={move} onChange={setMove} disabled={locked} />
       </div>
     </>
-  );
-}
-
-function IdleSaveRow() {
-  const [on, setOn] = useSetting<boolean>("general.saveOnIdle");
-  const [seconds, setSeconds] = useSetting<number>("general.idleSeconds");
-  const matched = useLabelMatch("Save files if the IDE is idle for");
-  return (
-    <div className={clsx(styles.fontRow, matched && styles.matched)} data-search-match={matched || undefined}>
-      <Checkbox checked={on} onChange={setOn} label={<SearchLabel text="Save files if the IDE is idle for" />} />
-      <span className={styles.idleDuration}>
-        <NumberInput value={seconds} onChange={setSeconds} {...IDLE_LIMITS} integer aria-label="Idle seconds" />
-        <span className={clsx(!on && styles.disabled)}>
-          <T>seconds</T>
-        </span>
-      </span>
-    </div>
-  );
-}
-
-function FileSynchronizationRow() {
-  const labelId = useId();
-  return (
-    <div className={styles.fileSynchronization} role="group" aria-labelledby={labelId}>
-      <div id={labelId}>
-        <SearchLabel text="Synchronization" />
-      </div>
-      <Indented>
-        <BoundToggle k="files.syncOnFocus" label="Synchronize external changes when switching to the IDE window" />
-      </Indented>
-    </div>
   );
 }
 
@@ -979,14 +879,7 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
           {
             kind: "custom",
             label: "Theme",
-            keywords: [
-              "Sync with OS",
-              ...BUILTIN_THEME_LABELS,
-              "preferred theme",
-              "Get more themes",
-              "marketplace",
-              "plugins",
-            ],
+            keywords: ["Sync with OS", ...BUILTIN_THEME_LABELS, "preferred theme"],
             component: ThemeRow,
           },
           {
@@ -994,12 +887,6 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
             label: "Editor color scheme",
             keywords: ["Theme default", "scheme"],
             component: ColorSchemeRow,
-          },
-          {
-            kind: "custom",
-            label: "File icon theme",
-            keywords: ["icons", "file icons", "icon theme"],
-            component: FileIconThemeRow,
           },
           { kind: "custom", label: "Accent color", keywords: ["accent colour", "highlight"], component: AccentRow },
           { kind: "custom", label: "Different tool window background", component: ToolWindowBackgroundRow },
@@ -1052,7 +939,7 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
             keywords: ["Show open project windows in the sidebar"],
             component: ProjectWindowToggles,
           },
-          { kind: "select", key: "appearance.navigationBar", label: "Navigation bar", options: NAV_BAR_OPTIONS },
+
           {
             kind: "custom",
             label: "Main menu",
@@ -1087,13 +974,7 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
           },
         ],
       },
-      {
-        title: "Antialiasing",
-        options: [
-          { kind: "select", key: "appearance.ideAntialiasing", label: "IDE", options: AA_OPTIONS },
-          { kind: "select", key: "appearance.editorAntialiasing", label: "Editor", options: AA_OPTIONS },
-        ],
-      },
+
       {
         title: "Tool Windows",
         options: [
@@ -1113,60 +994,14 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
       },
     ],
   },
-  {
-    id: "appearance.presentationAssistant",
-    title: "Presentation Assistant",
-    order: 0,
-    keywords: ["action names", "shortcuts", "screencast", "demo", "presentation"],
-    sections: [
-      {
-        options: [
-          {
-            kind: "toggle",
-            key: "appearance.presentationAssistant.enabled",
-            label: "Show action names and shortcuts",
-            hint: "Each action you run shows its name and shortcut in a popup, for screencasts and demos.",
-          },
-          {
-            kind: "select",
-            key: "appearance.presentationAssistant.size",
-            label: "Popup size",
-            options: PRESENTATION_SIZE_OPTIONS,
-          },
-          {
-            kind: "number",
-            key: "appearance.presentationAssistant.durationSeconds",
-            label: "Duration",
-            ...PRESENTATION_ASSISTANT_DURATION,
-            integer: true,
-            unit: "seconds",
-          },
-          {
-            kind: "select",
-            key: "appearance.presentationAssistant.position",
-            label: "Popup position",
-            options: PRESENTATION_POSITION_OPTIONS,
-          },
-          {
-            kind: "toggle",
-            key: "appearance.presentationAssistant.alternateKeymap",
-            label: "Also show the other platform's shortcut",
-            hint: "macOS shortcuts on Windows and Linux, Windows/Linux shortcuts on macOS.",
-          },
-        ],
-      },
-    ],
-  },
+
   {
     id: "general",
     title: "System Settings",
     group: APPEARANCE_GROUP,
     order: 1,
-    keywords: ["general", "startup", "exit", "quit", "save", "local history", "welcome", "editor tabs"],
+    keywords: ["general", "startup", "exit", "quit", "save", "welcome"],
     sections: [
-      {
-        options: [{ kind: "toggle", key: "general.confirmExit", label: "Confirm before exiting the IDE" }],
-      },
       {
         title: "Project",
         options: [
@@ -1180,28 +1015,7 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
           { kind: "custom", label: "Default directory", component: DefaultDirectoryRow },
         ],
       },
-      {
-        title: "Files",
-        options: [
-          {
-            kind: "custom",
-            label: "Save files if the IDE is idle for",
-            keywords: ["Autosave", "idle", "seconds"],
-            component: IdleSaveRow,
-          },
-          {
-            kind: "toggle",
-            key: "files.autoSave",
-            label: "Save files when switching to a different application or a built-in terminal",
-          },
-          {
-            kind: "custom",
-            label: "Synchronization",
-            keywords: ["Synchronize external changes when switching to the IDE window"],
-            component: FileSynchronizationRow,
-          },
-        ],
-      },
+
       {
         title: "Caches",
         options: [
@@ -1210,46 +1024,6 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
             label: "Local data directory",
             keywords: ["cache", "local data", "data directory", "C盘", "缓存", "目录"],
             component: LocalDataDirRow,
-          },
-        ],
-      },
-      {
-        title: "Local History",
-        options: [
-          {
-            kind: "number",
-            key: "files.localHistoryDays",
-            label: "Keep local history for",
-            ...LIMITS.localHistoryDays,
-            integer: true,
-            unit: "working days",
-            hint: "Days on which files changed; older revisions are removed when a project opens.",
-          },
-          {
-            kind: "number",
-            key: "files.localHistoryMaxMb",
-            label: "Maximum local history size per project",
-            ...LIMITS.localHistoryMaxMb,
-            integer: true,
-            step: 64,
-            unit: "MB",
-          },
-        ],
-      },
-      {
-        title: "Exit",
-        options: [
-          {
-            kind: "toggle",
-            key: "general.closeWithoutWelcome",
-            label: "Close the window instead of showing the Welcome screen",
-            hint: "When this is the only window, closing a project or a file closes the window. On macOS, the app stays in the Dock.",
-          },
-          {
-            kind: "toggle",
-            key: "general.closeTabsWithWindow",
-            label: "Close all editor tabs when the window closes",
-            hint: "Files left open are not restored the next time that project or a standalone file is opened.",
           },
         ],
       },
@@ -1292,13 +1066,12 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
       },
     ],
   },
-  HTTP_PROXY_PAGE,
   {
     id: "notifications",
     title: "Notifications",
     group: APPEARANCE_GROUP,
     order: 2,
-    keywords: ["balloon", "popup", "sound", "alerts", "system", "os", "terminal", "command"],
+    keywords: ["balloon", "popup", "sound", "alerts", "system", "os"],
     sections: [
       {
         options: [
@@ -1319,31 +1092,6 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
             label: "Popup type",
             keywords: [...NOTIFICATION_GROUPS.map((g) => g.title), "Sticky balloon", "No popup", "Show in tool window"],
             component: NotificationGroups,
-          },
-        ],
-      },
-      {
-        title: "Terminal",
-        options: [
-          {
-            kind: "select",
-            key: "notifications.terminalCompletion",
-            label: "Notify when a terminal command finishes",
-            hint: "Only while the tab cannot be seen. A command stopped with Ctrl-C, shell startup and short commands stay quiet; a non-zero exit always reports its code.",
-            options: [
-              { value: "off", label: "Off" },
-              { value: "longRunning", label: "Long-running commands" },
-              { value: "all", label: "All commands" },
-            ],
-          },
-          {
-            kind: "number",
-            key: "notifications.terminalThresholdSeconds",
-            label: "Minimum run time of a long-running command",
-            min: 1,
-            max: 86_400,
-            integer: true,
-            unit: "seconds",
           },
         ],
       },

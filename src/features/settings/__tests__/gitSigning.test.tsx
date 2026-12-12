@@ -49,6 +49,13 @@ beforeEach(() => {
 afterEach(() => useProject.setState({ project: null }));
 
 describe("Configure GPG Signature", () => {
+  it("can configure signing for a previously untrusted project", async () => {
+    useProject.setState({ project: { name: "demo", root: "/project", trusted: false } as never });
+    config = { format: "openpgp", enabled: true, key: FPR };
+    await openDialog();
+    expect(screen.getByText("Signing format")).toBeInTheDocument();
+  });
+
   it("saves the SSH format with the chosen SSH key", async () => {
     config = { format: "openpgp", enabled: true, key: FPR };
     await openDialog();

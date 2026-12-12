@@ -5,8 +5,8 @@
  * of the color scheme (`tokens.css`, Color Scheme › Console Colors).
  */
 /* eslint-disable no-control-regex -- escape-sequence parsing matches control characters by design */
-import type { CSSProperties } from "react";
 import Anser from "anser";
+import type { CSSProperties } from "react";
 
 export interface SpanStyle {
   /** CSS colour (`var(--ansi-red)`, `rgb(…)`). */
@@ -47,18 +47,6 @@ function cssColor(cls: string | null, truecolor: string | null): string | undefi
   if (palette) return paletteColor(Number(palette[1]));
   if (cls.startsWith("ansi-")) return `var(--${cls})`;
   return undefined;
-}
-
-export function sameStyle(a: SpanStyle, b: SpanStyle) {
-  return (
-    a.fg === b.fg &&
-    a.bg === b.bg &&
-    !!a.bold === !!b.bold &&
-    !!a.dim === !!b.dim &&
-    !!a.italic === !!b.italic &&
-    !!a.underline === !!b.underline &&
-    !!a.strike === !!b.strike
-  );
 }
 
 /** Inline style of a span (none for plain text). */
@@ -146,17 +134,6 @@ export class AnsiStream {
   parse(text: string): Span[] {
     return this.spans(this.clean(text).replace(/\r(?=\n|$)/g, ""));
   }
-}
-
-/** Appends `spans` to `into`, merging a span into the previous one of the same style. */
-export function appendSpans(into: Span[], spans: readonly Span[]): Span[] {
-  const out = into.slice();
-  for (const span of spans) {
-    const prev = out[out.length - 1];
-    if (prev && sameStyle(prev, span)) out[out.length - 1] = { ...prev, text: prev.text + span.text };
-    else out.push(span);
-  }
-  return out;
 }
 
 /** `text` without its escape sequences: for places that show process output as plain text. */

@@ -11,16 +11,15 @@ test("Welcome keeps project search and actions on one row at a narrow width", as
   const projects = page.getByRole("region", { name: "Projects", exact: true });
   const search = projects.getByRole("textbox", { name: "Search projects" });
   const list = projects.getByRole("listbox", { name: "Recent projects" });
-  const more = projects.getByRole("button", { name: "More Actions", exact: true });
+  const clone = projects.getByRole("button", { name: "Clone Repository", exact: true });
   const open = projects.getByRole("button", { name: "Open", exact: true });
   await expect(list.getByRole("option")).toHaveCount(4);
-  await expect(more).toBeVisible();
+  await expect(clone).toBeVisible();
   await expect(open).toHaveText("Open");
-  await expect(projects.getByRole("button", { name: "Remote Development", exact: true })).toBeVisible();
 
   await page.setViewportSize({ width: 440, height: 620 });
-  const boxes = await Promise.all([search.boundingBox(), open.boundingBox(), more.boundingBox()]);
-  // Four icon-only header actions plus More Actions leave the field room for its placeholder.
+  const boxes = await Promise.all([search.boundingBox(), open.boundingBox(), clone.boundingBox()]);
+  // Repository actions leave the field room for its placeholder.
   expect(boxes[0]!.width).toBeGreaterThan(64);
   for (const box of boxes.slice(1)) {
     expect(Math.abs(box!.y + box!.height / 2 - (boxes[0]!.y + boxes[0]!.height / 2))).toBeLessThan(2);
@@ -32,18 +31,10 @@ test("Welcome keeps project search and actions on one row at a narrow width", as
   await search.fill("tokio");
   await expect(list.getByRole("option")).toHaveCount(1);
   await expect(list.getByRole("option")).toContainText("tokio");
-  await more.press("Enter");
-  const menu = page.getByRole("menu", { name: "More Actions" });
-  for (const label of ["New File", "Open File"]) {
-    await expect(menu.getByRole("menuitem", { name: new RegExp(label) })).toBeVisible();
-  }
-  await page.keyboard.press("Escape");
-  await expect(menu).toBeHidden();
-  await expect(more).toBeFocused();
   await expect(search).toHaveValue("tokio");
 });
 
-test("Welcome lists local and remote projects at the same level", async ({ workbench: page }) => {
+test("Welcome lists local projects at the same level", async ({ workbench: page }) => {
   await page.evaluate(async () => {
     const projectPath = "/src/platform/project.ts";
     const { useProject } = await import(/* @vite-ignore */ projectPath);
@@ -58,18 +49,16 @@ test("Welcome lists local and remote projects at the same level", async ({ workb
     useRecent.setState({
       groups: [],
       projects: [
-        { name: "tty7", path: "ssh://macmini/Users/thomas/repo/tty7", branch: null, openedAtMs: 100 },
         { name: "OpenIDEA", path: "/Users/dev/dev/openidea", branch: null, openedAtMs: 90 },
         { name: "tty7", path: "/Users/dev/dev/tty7", branch: null, openedAtMs: 80 },
       ],
     });
   });
-  await expect(rows).toHaveCount(3);
-  await expect(rows.nth(0)).toContainText("macmini:/Users/thomas/repo/tty7");
-  await expect(rows.nth(1)).toContainText("OpenIDEA");
-  await expect(rows.nth(2)).toContainText("~/dev/tty7");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("OpenIDEA");
+  await expect(rows.nth(1)).toContainText("~/dev/tty7");
   await expect(list.locator("[aria-expanded]")).toHaveCount(0);
-  await expect(list.locator("[data-remote-badge]")).toHaveCount(1);
+  await expect(list.locator("[data-remote-badge]")).toHaveCount(0);
   const avatars = await rows.evaluateAll((els) => els.map((el) => el.firstElementChild!.getBoundingClientRect().x));
-  expect(avatars).toEqual([avatars[0], avatars[0], avatars[0]]);
+  expect(avatars).toEqual([avatars[0], avatars[0]]);
 });

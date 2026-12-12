@@ -176,7 +176,7 @@ describe("editor session", () => {
 
 describe("loading a session with malformed JSON", () => {
   const root = "/malformed-session";
-  const key = `openidea.editorSession.v1:${root}`;
+  const key = `openidea.gitManager.editorSession.v1:${root}`;
   const malformed = '{"version":1,"layout":{"kind":"pane","tabs":[';
 
   beforeEach(() => localStorage.setItem(key, malformed));
@@ -272,7 +272,7 @@ describe("sessions saved with Windows backslash paths", () => {
       activePane: 0,
       files: { [raw`C:\p\a.ts`]: { anchor: 1, head: 2 } },
     };
-    const key = raw`openidea.editorSession.v1:C:\p`;
+    const key = raw`openidea.gitManager.editorSession.v1:C:\p`;
     localStorage.setItem(key, JSON.stringify(old));
     try {
       const s = loadSession("C:/p")!;

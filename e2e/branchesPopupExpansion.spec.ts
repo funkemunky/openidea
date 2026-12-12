@@ -71,7 +71,7 @@ test("Git Branches reopens with the groups expanded as the user left them, also 
 
   await page.keyboard.press("Escape");
   await page.reload();
-  await expect(page.getByRole("tree", { name: "Project" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Commit", exact: true }).first()).toBeVisible();
   popup = await openBranches(page);
   await expect(group(popup, "Remote")).toHaveAttribute("aria-expanded", "true");
   await expect(group(popup, "Local")).toHaveAttribute("aria-expanded", "false");

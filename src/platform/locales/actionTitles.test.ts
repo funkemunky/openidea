@@ -81,8 +81,8 @@ const PROPER_NAMES = new Set(["Code Vision", "GitHub Actions", "GraphQL", "Vim"]
 
 it("has a Chinese entry for every literal action title, including action factory arguments", () => {
   // Ensure the helper-argument regression cannot disappear through a scanner change.
-  expect(titles.has("Go to Declaration or Usages")).toBe(true);
-  expect(titles.has("Next Result")).toBe(true);
+  expect(titles.has("Split and Move Right")).toBe(true);
+  expect(titles.has("Commit…")).toBe(true);
   const catalog: Record<string, string> = zh;
   expect(
     [...titles]

@@ -45,10 +45,10 @@ describe("validateWorkflow", () => {
     }
   });
 
-  it("keeps Git enabled unless switched off", () => {
+  it("keeps Git enabled even if an earlier version disabled it", () => {
     const enabled = (value: unknown) => validateWorkflow({ vcs: { git: { enabled: value } } }).vcs.git.enabled;
     expect(enabled(undefined)).toBe(true);
-    expect(enabled(false)).toBe(false);
+    expect(enabled(false)).toBe(true);
     expect(enabled("off")).toBe(true);
   });
 
@@ -131,15 +131,18 @@ describe("validateWorkflow", () => {
     expect(inclusion("false")).toBe(true);
   });
 
-  it("keeps Ruff safe fixes on commit opt-in and separate from reformatting", () => {
-    expect(DEFAULT_WORKFLOW.vcs.commit.fixOnCommit).toBe(false);
-    expect(validateWorkflow({ vcs: { commit: { reformat: true } } }).vcs.commit.fixOnCommit).toBe(false);
-    expect(validateWorkflow({ vcs: { commit: { fixOnCommit: true } } }).vcs.commit).toMatchObject({
+  it("ignores IDE commit checks saved by an earlier version", () => {
+    const commit = {
+      analyzeCode: true,
+      postponeSlowChecks: true,
+      checkTodo: true,
+      reformat: true,
+      optimizeImports: true,
+      cleanup: true,
       fixOnCommit: true,
-      reformat: false,
-      optimizeImports: false,
-    });
-    expect(validateWorkflow({ vcs: { commit: { fixOnCommit: "true" } } }).vcs.commit.fixOnCommit).toBe(false);
+    };
+    const disabled = Object.fromEntries(Object.keys(commit).map((key) => [key, false]));
+    expect(validateWorkflow({ vcs: { commit } }).vcs.commit).toMatchObject(disabled);
   });
 
   it("keeps the double-click choice unset until it is made", () => {

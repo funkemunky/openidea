@@ -33,7 +33,7 @@ import {
 import { EditorView, GutterMarker, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import type { LanguageDescription } from "@codemirror/language";
 import type { HunkKind } from "@/bindings";
-import type { CodeAction, LineEnding } from "@/platform/ipc";
+import type { LineEnding } from "@/platform/ipc";
 import { create } from "zustand";
 import { setContext } from "@/platform/context";
 import { maybeEditorService, type EditorInput, type MenuGroupContext } from "@/workbench/contributions";
@@ -45,21 +45,6 @@ import { cornerInset } from "@/editor/core/cm/cornerInset";
 export { iconAreaSource, mapLineStart, type IconAreaSource } from "@/editor/core/cm/iconArea";
 export { lineNumberOption, setLineNumberOptions, type LineNumberOptions } from "@/editor/core/cm/lineNumberOptions";
 export { gutterIconsOn } from "@/editor/core/cm/localAppearance";
-export {
-  invalidateNavigationProviders,
-  navigationEpoch,
-  onNavigationProvidersChanged,
-  registerNavigationProvider,
-  type NavigationMatch,
-} from "@/editor/navigationProviders";
-export { registerRelatedProvider, type RelatedContext, type RelatedItem } from "@/editor/relatedProviders";
-export {
-  contributedUsages,
-  registerRenameProvider,
-  registerUsageProvider,
-  type ContributedRename,
-  type UsageQuery,
-} from "@/editor/refactorProviders";
 export { offsetsToRange, offsetToPos, posToOffset, rangeToOffsets, textEditsToChanges } from "@/editor/lsp/positions";
 
 /** Documents above this size (UTF-16 units) skip per-line decorations. */
@@ -648,8 +633,6 @@ export interface ContributedIntention {
   /** The preferred fix: bold, and first among the fixes. */
   emphasis?: boolean;
   run: () => void | Promise<void>;
-  /** A fallback for what the language server may offer itself: left out of ⌥↵ when one of its actions matches. */
-  supersededBy?: (action: CodeAction) => boolean;
 }
 
 /** A background provider has new context actions for the current document. */
@@ -863,43 +846,6 @@ export async function revealRange(
     selection: { line: range.start.line, col: range.start.col, endLine: range.end?.line, endCol: range.end?.col },
   });
 }
-
-// --- code lenses -----------------------------------------------------------------
-
-/**
- * A code lens: a small clickable hint line rendered above a declaration, like
- * IDEA's "3 usages" / "Run test" inlays. Several providers may contribute
- * lenses for the same line; editor/core renders them in one row ordered by
- * `order`. Positions are document offsets of the state the facet value was
- * computed for (any offset on the target line).
- *
- *   const lenses = StateField.define<CodeLens[]>({ … map through changes … });
- *   registerEditorContribution({ id: "run.lens", extensions: () => [
- *     lenses, codeLenses.from(lenses) ] });
- */
-export interface CodeLens {
-  pos: number;
-  title: string;
-  tooltip?: string;
-  /** Icon name from `ui/icons`. */
-  icon?: string;
-  /** Click handler; lenses without one render as plain text. */
-  run?: (view: EditorView, event: MouseEvent) => void;
-  /** Lower first within a line. Default 100. */
-  order?: number;
-  /** The Code Vision setting that places it ("usages", "author"); a lens without one goes above the line. */
-  kind?: string;
-  /**
-   * Holds the row for a lens still on its way, drawn invisibly at its height (IDEA's Code Vision
-   * placeholders), so the code below does not move down when the lens arrives. A line with any
-   * other lens above it draws that one instead.
-   */
-  placeholder?: boolean;
-}
-
-export const codeLenses = Facet.define<readonly CodeLens[], readonly CodeLens[]>({
-  combine: (values) => (values.length === 1 ? values[0]! : values.flat()),
-});
 
 // --- open editors -------------------------------------------------------------------
 

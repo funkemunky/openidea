@@ -21,34 +21,15 @@ import { useProject } from "@/platform/project";
 import { provideSettingsSearchIndex, registerOverlay } from "@/workbench/contributions";
 import { windowBackgroundHex } from "@/workbench/theme";
 import { NEW_PROJECTS_PAGE, settingsActions } from "./actions";
-import {
-  LazyProjectStructureDialog,
-  LazySettingsDialog,
-  loadBuiltinPages,
-  unloadBuiltinPages,
-} from "./dialog/LazySettingsDialog";
-import {
-  openModuleSettings,
-  openProjectStructure,
-  openSettings,
-  trackPageHistoryActions,
-  useSettingsDialog,
-} from "./model/staging";
-import {
-  appearanceToggleActions,
-  navigationBarActions,
-  presentationAssistantAction,
-  zoomActions,
-} from "./appearanceRuntime";
+import { LazySettingsDialog, loadBuiltinPages, unloadBuiltinPages } from "./dialog/LazySettingsDialog";
+import { openSettings, trackPageHistoryActions, useSettingsDialog } from "./model/staging";
+import { appearanceToggleActions, presentationAssistantAction, zoomActions } from "./appearanceRuntime";
 import { PresentationAssistant } from "./presentation/PresentationAssistant";
-import { activateFileTypes } from "./fileTypesRuntime";
 import { trackRuntimeSettings } from "./runtime";
 import { activateSettingsWindow, relaunchSettings } from "./settingsWindow";
 import { installSettingsHost } from "./window/bridge";
 import { showAssignShortcut, useAssignShortcut } from "./keymap/assignShortcutStore";
 import { settingsSearchEntries } from "./searchIndex";
-import { activatePythonStatus } from "./languages/PythonStatus";
-import { activatePhpStatus } from "./languages/PhpStatus";
 import { trackIconThemePages } from "./iconThemePages";
 
 export { activateSettingsWindow };
@@ -78,13 +59,9 @@ export function activate(): () => void {
   const disposers = [
     trackRuntimeSettings({ probeSystemHotkeys: true }),
     trackIconThemePages(),
-    activatePythonStatus(),
-    activatePhpStatus(),
     unloadBuiltinPages,
     registerOverlay({ id: "settings.dialog", component: LazySettingsDialog }),
-    registerOverlay({ id: "settings.projectStructure", component: LazyProjectStructureDialog }),
     registerOverlay({ id: "settings.presentationAssistant", component: PresentationAssistant }),
-    activateFileTypes(),
     registerOverlay({
       id: "settings.assignShortcut",
       component: lazyWhen(useAssignShortcutOpen, () =>
@@ -95,27 +72,9 @@ export function activate(): () => void {
       ...zoomActions(),
       ...appearanceToggleActions(),
       presentationAssistantAction(),
-      ...navigationBarActions(),
-      ...settingsActions((page, newProjects) => showSettings(page, newProjects)),
-      {
-        id: "file.projectStructure",
-        title: "Project Structure…",
-        category: "File",
-        icon: "project-structure",
-        keywords: ["project structure", "sdk", "jdk", "modules", "libraries", "facets", "artifacts", "sources"],
-        run: ({ arg }) => openProjectStructure(typeof arg === "string" ? arg : undefined),
-      },
-      {
-        // IDEA's Open Module Settings (F4 / ⌘↓ on a module in the Project view): Project
-        // Structure › Modules with the module holding `arg` (a path) selected.
-        id: "project.openModuleSettings",
-        title: "Open Module Settings",
-        category: "Project View",
-        icon: "project-structure",
-        when: "projectOpen",
-        keywords: ["module settings", "project structure", "module"],
-        run: ({ arg }) => openModuleSettings(typeof arg === "string" ? arg : undefined),
-      },
+      ...settingsActions((page, newProjects) => showSettings(page, newProjects)).filter(({ id }) =>
+        ["file.settings", "settings.copyPath", "settings.keymap", "settings.appearance"].includes(id),
+      ),
       {
         // Search Everywhere's ⌥↵ on an action (arg: the action id).
         id: "settings.assignShortcut",

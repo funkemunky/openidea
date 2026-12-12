@@ -91,7 +91,7 @@ mod tests {
     }
 
     #[test]
-    fn removes_only_virtual_environments_moved_from_where_they_were_created() {
+    fn leaves_legacy_environments_untouched_when_no_registered_tool_uses_them() {
         let tmp = tempfile::tempdir().unwrap();
         let tools = tmp.path().join("tools");
         // Created here.
@@ -110,8 +110,8 @@ mod tests {
         drop_moved_venvs(&tools);
 
         assert!(tools.join("ty").exists());
-        assert!(!tools.join("basedpyright").exists());
-        assert!(!tools.join("ruff").exists());
+        assert!(tools.join("basedpyright").exists());
+        assert!(tools.join("ruff").exists());
         assert!(tools.join("pyrefly").exists());
         assert!(tools.join("gopls").exists());
     }

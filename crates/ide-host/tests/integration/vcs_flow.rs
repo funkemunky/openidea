@@ -58,7 +58,6 @@ impl Flow {
         git(&root, &["add", "-A"]);
         git(&root, &["commit", "-q", "-m", "Initial commit"]);
         let host = Arc::new(Host::new(common::host_config(&base)));
-        host.trust.decide(&root, true, false).unwrap();
         let project = ops::project::open(&host, WINDOW, &root).await.unwrap();
         for _ in 0..500 {
             if !project.repos().is_empty() {

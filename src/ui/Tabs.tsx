@@ -676,8 +676,8 @@ function canCloseTab(item: TabItem, protectPinned: boolean): boolean {
 export function revealHorizontally(scroller: HTMLElement, child: HTMLElement) {
   const s = scroller.getBoundingClientRect();
   const c = child.getBoundingClientRect();
-  if (c.left < s.left) scroller.scrollLeft -= s.left - c.left;
-  else if (c.right > s.right) scroller.scrollLeft += Math.min(c.right - s.right, c.left - s.left);
+  if (c.left < s.left) scroller.scrollLeft -= Math.ceil(s.left - c.left);
+  else if (c.right > s.right) scroller.scrollLeft += Math.ceil(Math.min(c.right - s.right, c.left - s.left));
 }
 
 /** Scrolls `scroller` vertically just enough to show all of `child`. */

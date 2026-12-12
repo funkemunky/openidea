@@ -1,8 +1,4 @@
-/**
- * Interactive sign-in dialog for coding agents (`copilot login`, `codex login`, `claude`, …)
- * and GitHub CLI (`gh auth login`), backed by an IDE-managed PTY (`agent_login_spawn` /
- * `agent_gh_login_spawn`) and a lazily loaded embedded terminal widget.
- */
+/** Interactive GitHub CLI sign-in backed by an embedded terminal. */
 import { Channel } from "@tauri-apps/api/core";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
@@ -11,29 +7,13 @@ import { appendLoginOutput, parseDeviceCodePrompt, type DeviceCodePrompt } from 
 import { tx } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
 import { openExternalUrl } from "@/platform/openUrl";
-import { isRemoteWindow } from "@/platform/remote";
 import { isWebMode } from "@/platform/webBridge";
 import { Button, Dialog, Spinner, T, copyText, selectableText } from "@/ui";
 import { embeddedTerminal, type EmbeddedTerminal } from "@/workbench/contributions";
 import styles from "./CliSignInDialog.module.css";
 
-export type SignInTarget = { kind: "agent"; id: string; name: string } | { kind: "gh" };
-
 export interface SignInSpawner {
-  loginSpawn?(id: string, cols: number, rows: number, onEvent: (e: AgentLoginEvent) => void): Promise<TerminalId>;
   ghLoginSpawn?(cols: number, rows: number, onEvent: (e: AgentLoginEvent) => void): Promise<TerminalId>;
-}
-
-async function defaultLoginSpawn(
-  id: string,
-  cols: number,
-  rows: number,
-  onEvent: (e: AgentLoginEvent) => void,
-): Promise<TerminalId> {
-  const channel = new Channel<AgentLoginEvent>();
-  channel.onmessage = onEvent;
-  const info = await call(commands.agentLoginSpawn(id, cols, rows, channel));
-  return info.id;
 }
 
 async function defaultGhLoginSpawn(
@@ -77,12 +57,10 @@ function formatVerificationUrl(rawUrl: string): string {
 }
 
 export function CliSignInDialog({
-  target,
   spawner,
   onClose,
   onCompleted,
 }: {
-  target: SignInTarget;
   spawner?: SignInSpawner;
   onClose: () => void;
   onCompleted: () => void;
@@ -112,9 +90,6 @@ export function CliSignInDialog({
   const [error, setError] = useState<string | null>(null);
   const [devicePrompt, setDevicePrompt] = useState<DeviceCodePrompt | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
-
-  const targetKind = target.kind;
-  const agentId = target.kind === "agent" ? target.id : "";
 
   useEffect(() => {
     const el = hostRef.current;
@@ -231,10 +206,7 @@ export function CliSignInDialog({
 
       try {
         const custom = callbacksRef.current.spawner;
-        const ptyId =
-          targetKind === "gh"
-            ? await (custom?.ghLoginSpawn ?? defaultGhLoginSpawn)(pendingSize.cols, pendingSize.rows, onEvent)
-            : await (custom?.loginSpawn ?? defaultLoginSpawn)(agentId, pendingSize.cols, pendingSize.rows, onEvent);
+        const ptyId = await (custom?.ghLoginSpawn ?? defaultGhLoginSpawn)(pendingSize.cols, pendingSize.rows, onEvent);
         if (disposed) {
           void commands.termKill(ptyId).catch(() => {});
           return;
@@ -254,10 +226,10 @@ export function CliSignInDialog({
       killPty();
       term?.dispose();
     };
-  }, [agentId, attempt, targetKind]);
+  }, [attempt]);
 
   const running = exitCode === null && !error;
-  const title = target.kind === "gh" ? tx("Sign In to GitHub CLI") : tx`Sign In to ${target.name}`;
+  const title = tx("Sign In to GitHub CLI");
 
   const markCopied = (code: string) => {
     setCopiedCode(code);
@@ -280,7 +252,7 @@ export function CliSignInDialog({
     const { code, url, needsEnterToPoll } = devicePrompt;
     await copyText(code);
     markCopied(code);
-    if (needsEnterToPoll && (isRemoteWindow() || isWebMode()) && !sentEnterCodesRef.current.has(code)) {
+    if (needsEnterToPoll && isWebMode() && !sentEnterCodesRef.current.has(code)) {
       sentEnterCodesRef.current.add(code);
       enqueueWriteRef.current("\r");
     }

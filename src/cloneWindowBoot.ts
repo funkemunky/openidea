@@ -1,7 +1,6 @@
 import type { ComponentType } from "react";
 import { installLocaleSync } from "./features/app/locale";
 import { githubCloneSource } from "./features/github/clone/source";
-import { startCloneSourcePlugins } from "./features/plugins/cloneSource";
 import { trackRuntimeSettings } from "./features/settings/runtime";
 import { activateCloneLaunches, CloneWindow } from "./features/vcs/cloneWindow";
 import { VcsDialogHost } from "./features/vcs/dialogs";
@@ -9,12 +8,10 @@ import { provideEmbeddedTerminal, registerCloneSource, registerOverlay } from ".
 import { activateDialogWindow } from "./workbench/dialogWindow";
 import { activateList } from "./windowBoot";
 
-/** The embedded terminal of the GitHub Sign In dialog, loaded on first use. */
+/** The GitHub CLI sign-in dialog loads its terminal on demand. */
 function embeddedTerminal(): () => void {
   provideEmbeddedTerminal(async (host, options) =>
-    (await import("./features/terminal/loader"))
-      .loadTerminalRuntime()
-      .then((rt) => rt.createEmbeddedTerminal(host, options)),
+    (await import("./features/terminal/embedded")).createEmbeddedTerminal(host, options),
   );
   return () => provideEmbeddedTerminal(undefined);
 }
@@ -24,9 +21,8 @@ export function bootCloneWindow(parent: string): ComponentType {
   activateList("clone window", [
     ["locale", installLocaleSync],
     ["settings", trackRuntimeSettings],
-    ["terminal", embeddedTerminal],
+    ["github sign-in terminal", embeddedTerminal],
     ["github", () => registerCloneSource(githubCloneSource)],
-    ["plugin clone sources", startCloneSourcePlugins],
     ["dialog", () => activateDialogWindow(parent)],
     // Subversion's repository locations and SVN Checkout Options open dialogs of their own.
     ["vcs dialogs", () => registerOverlay({ id: "vcs.dialogs", component: VcsDialogHost })],

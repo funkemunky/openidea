@@ -203,15 +203,6 @@ export type TerminalMaxFps = "unlimited" | "60" | "30" | "15" | "10" | "5";
 /** When a title the program sets (OSC 0/2) names the terminal tab, as IDEA's option. */
 export type TerminalAppTitle = "running" | "always" | "off";
 
-export const TERMINAL_MAX_FPS_OPTIONS: readonly { value: TerminalMaxFps; label: string }[] = [
-  { value: "unlimited", label: "Unlimited" },
-  { value: "60", label: "60 FPS" },
-  { value: "30", label: "30 FPS" },
-  { value: "15", label: "15 FPS" },
-  { value: "10", label: "10 FPS" },
-  { value: "5", label: "5 FPS" },
-];
-
 export interface TerminalSettingsValid {
   startDirectory: string;
   env: Record<string, string>;
@@ -368,9 +359,9 @@ export const DEFAULT_WORKFLOW: WorkflowSettings = {
       includeChangesByDefault: true,
       commitAllWhenNothingStaged: true,
       clearInitialMessage: false,
-      analyzeCode: true,
-      postponeSlowChecks: true,
-      checkTodo: true,
+      analyzeCode: false,
+      postponeSlowChecks: false,
+      checkTodo: false,
       reformat: false,
       optimizeImports: false,
       cleanup: false,
@@ -529,7 +520,7 @@ export function validateVcs(raw: unknown): VcsSettingsValid {
     limitHistory: bool(v.limitHistory, d.limitHistory),
     historyLimit: num(v.historyLimit, d.historyLimit, L.historyLimit, true),
     git: {
-      enabled: bool(g.enabled, d.git.enabled),
+      enabled: true,
       annotate: {
         ignoreWhitespace: bool(annotate.ignoreWhitespace, d.git.annotate.ignoreWhitespace),
         movement: oneOf(annotate.movement, ["none", "withinFile", "acrossFiles"], d.git.annotate.movement),
@@ -567,13 +558,13 @@ export function validateVcs(raw: unknown): VcsSettingsValid {
       includeChangesByDefault: bool(c.includeChangesByDefault, d.commit.includeChangesByDefault),
       commitAllWhenNothingStaged: bool(c.commitAllWhenNothingStaged, d.commit.commitAllWhenNothingStaged),
       clearInitialMessage: bool(c.clearInitialMessage, d.commit.clearInitialMessage),
-      analyzeCode: bool(c.analyzeCode, d.commit.analyzeCode),
-      postponeSlowChecks: bool(c.postponeSlowChecks, d.commit.postponeSlowChecks),
-      checkTodo: bool(c.checkTodo, d.commit.checkTodo),
-      reformat: bool(c.reformat, d.commit.reformat),
-      optimizeImports: bool(c.optimizeImports, d.commit.optimizeImports),
-      cleanup: bool(c.cleanup, d.commit.cleanup),
-      fixOnCommit: bool(c.fixOnCommit, d.commit.fixOnCommit),
+      analyzeCode: false,
+      postponeSlowChecks: false,
+      checkTodo: false,
+      reformat: false,
+      optimizeImports: false,
+      cleanup: false,
+      fixOnCommit: false,
       blankLineAfterSubject: bool(c.blankLineAfterSubject, d.commit.blankLineAfterSubject),
       limitSubject: bool(c.limitSubject, d.commit.limitSubject),
       subjectLimit: num(c.subjectLimit, d.commit.subjectLimit, L.messageLimit, true),
@@ -898,32 +889,4 @@ export function onWorkflowSettingsChange<T>(
     prevJson = json;
     listener(next, before);
   });
-}
-
-/** Macros usable in External Tools arguments / working directory (IDEA names). */
-export const EXTERNAL_TOOL_MACROS: ReadonlyArray<{ name: string; description: string }> = [
-  { name: "$FilePath$", description: "Absolute path of the current file" },
-  { name: "$FileDir$", description: "Directory of the current file" },
-  { name: "$FileName$", description: "Name of the current file" },
-  { name: "$FileNameWithoutExtension$", description: "File name without extension" },
-  { name: "$FileExt$", description: "Extension of the current file" },
-  { name: "$FileRelativePath$", description: "Path of the current file relative to the project" },
-  { name: "$FileDirRelativeToProjectRoot$", description: "Directory of the current file relative to the project" },
-  { name: "$ProjectFileDir$", description: "Project root directory" },
-  { name: "$ProjectName$", description: "Project name" },
-  { name: "$LineNumber$", description: "Caret line number (1-based)" },
-  { name: "$ColumnNumber$", description: "Caret column number (1-based)" },
-  { name: "$SelectedText$", description: "Text selected in the editor" },
-  { name: "$Prompt$", description: "Asks for a value when the tool runs" },
-];
-
-/** Agents › IDE MCP Server limits on the Run tool window's agent tabs. */
-export function agentRunSettings(): AgentRunSettingsValid {
-  return validateAgentRuns(obj(useProject.getState().settings).mcpServer);
-}
-
-/** React hook over {@link agentRunSettings}. */
-export function useAgentRunSettings(): AgentRunSettingsValid {
-  const raw = useProject((p) => obj(p.settings).mcpServer);
-  return validateAgentRuns(raw);
 }

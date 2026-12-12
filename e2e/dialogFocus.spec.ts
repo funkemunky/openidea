@@ -1,15 +1,15 @@
-import { expect, openFromTree, test } from "./fixtures";
+import { expect, openChangedFile, test } from "./fixtures";
 
 for (const key of ["Enter", "Escape"]) {
   test(`confirmation keeps focus across a deferred editor focus until ${key}`, async ({ workbench: page }) => {
-    const editor = await openFromTree(page, "README.md");
+    const editor = await openChangedFile(page, "README.md");
     const content = editor.locator(".cm-content");
     await content.click();
     const before = await content.innerText();
     await page.evaluate(async () => {
       const messages = "/src/workbench/messages.tsx";
       const { confirm } = await import(/* @vite-ignore */ messages);
-      const content = document.querySelector<HTMLElement>(".cm-content")!;
+      const content = document.querySelector<HTMLElement>(".cm-editor.cm-merge-b .cm-content")!;
       void confirm({ title: "Add File to Git", message: "Add README.md?", ok: "Add" }).then((accepted: boolean) => {
         document.body.dataset.confirmed = String(accepted);
       });

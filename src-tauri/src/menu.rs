@@ -61,16 +61,6 @@ pub struct MenuState {
     pub remote_recent: Mutex<Vec<RemoteRecent>>,
 }
 
-/// Stores the remote recent list; `false` when it is unchanged.
-pub fn store_remote_recent(state: &MenuState, next: Vec<RemoteRecent>) -> bool {
-    let mut current = state.remote_recent.lock();
-    if *current == next {
-        return false;
-    }
-    *current = next;
-    true
-}
-
 /// Stores `next` when it differs from the config last used to build the menu.
 /// Callers must not replace the menu on `false`: `set_menu` redraws the macOS menu bar.
 pub fn store_config(state: &MenuState, next: MenuConfig) -> bool {
@@ -722,20 +712,11 @@ mod tests {
     }
 
     #[test]
-    fn soft_wrap_is_available_under_view_active_editor_on_every_os() {
+    fn view_menu_excludes_editor_controls() {
         for os in ALL_OS {
-            let menus = spec(os);
-            let Entry::Submenu { children: view, .. } =
-                menus.iter().find(|e| matches!(e, Entry::Submenu { id: "view", .. })).unwrap()
-            else {
-                panic!("View menu missing")
-            };
-            let Entry::Submenu { children: active, .. } =
-                view.iter().find(|e| matches!(e, Entry::Submenu { id: "activeEditor", .. })).unwrap()
-            else {
-                panic!("Active Editor menu missing")
-            };
-            assert!(action_ids(active).contains(&"editor.toggleSoftWrap"), "{os:?}");
+            let ids = action_ids(&spec(os));
+            assert!(!ids.contains(&"editor.toggleSoftWrap"), "{os:?}");
+            assert!(ids.contains(&"view.zoomIn"), "{os:?}");
         }
     }
 
@@ -796,7 +777,7 @@ mod tests {
         let entries = spec(Os::Mac);
         let base = MenuConfig::default();
         let mut accelerators = base.clone();
-        accelerators.accelerators.insert("file.save".into(), "Meta+S".into());
+        accelerators.accelerators.insert("file.openProject".into(), "Meta+O".into());
         assert_eq!(
             changed_menus(&render_bar(&entries, &base, &[]), &render_bar(&entries, &accelerators, &[])),
             ["file"]
@@ -843,8 +824,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        let common =
-            ["file", "edit", "view", "navigate", "code", "refactor", "build", "run", "git", "tools", "window", "help"];
+        let common = ["file", "edit", "view", "git", "window", "help"];
         assert_eq!(top(Os::Mac), [&["app"][..], &common[..]].concat());
         assert_eq!(top(Os::Windows), common.to_vec());
     }
@@ -857,27 +837,19 @@ mod tests {
                 "app.about",
                 "app.quit",
                 "file.openProject",
-                "file.openFile",
                 "file.openInNewWindow",
                 "file.closeProject",
-                "file.save",
-                "templates.saveFileAsTemplate",
-                "file.projectStructure",
                 "file.settings",
-                "file.newProjectsSettings",
                 "window.new",
                 "window.next",
                 "window.previous",
                 "window.toggleFullScreen",
-                "view.toggleTheme",
-                "editor.toggleZen",
-                "view.toggleZenMode",
-                "view.toggleToolbar",
-                "view.toggleToolWindowBars",
-                "view.toggleStatusBar",
                 "help.keymapReference",
                 "help.showLog",
-                "find.inFile",
+                "vcs.commit",
+                "vcs.fetch",
+                "vcs.push",
+                "vcs.clone",
             ] {
                 assert!(ids.contains(&required), "{required} missing on {os:?}");
             }
@@ -944,23 +916,23 @@ mod tests {
     #[test]
     fn keymap_shortcuts_are_native_accelerators_not_label_text() {
         let mut config = MenuConfig::default();
-        config.accelerators.insert("file.save".into(), "Meta+S".into());
+        config.accelerators.insert("file.openProject".into(), "Meta+O".into());
         config.accelerators.insert("app.quit".into(), "Meta+Alt+Q".into());
         let bar = render_bar(&spec(Os::Mac), &config, &[]);
         let items: Vec<RenderedItem> = bar.into_iter().flat_map(|menu| menu.items).collect();
         let item = |id| rendered_action(&items, id).cloned();
         assert_eq!(
-            item("file.save"),
+            item("file.openProject"),
             Some(RenderedItem::Action {
-                id: "file.save".into(),
-                text: "Save All".into(),
-                accel: Some("Meta+S".into()),
+                id: "file.openProject".into(),
+                text: "Open…".into(),
+                accel: Some("Meta+O".into()),
                 checked: None,
             })
         );
         assert!(matches!(item("app.quit"), Some(RenderedItem::Action { accel: Some(a), .. }) if a == "CmdOrCtrl+Q"));
         assert!(
-            matches!(item("navigate.searchEverywhere"), Some(RenderedItem::Action { accel: None, text, .. }) if !text.contains('\t'))
+            matches!(item("vcs.commit"), Some(RenderedItem::Action { accel: None, text, .. }) if !text.contains('\t'))
         );
     }
 
@@ -1003,14 +975,14 @@ mod tests {
 
     #[test]
     fn hidden_submenus_and_actions_leave_the_menu() {
-        let config = MenuConfig { hidden: vec!["git".into(), "vcs.cloneProject".into()], ..MenuConfig::default() };
+        let config = MenuConfig { hidden: vec!["git".into(), "file.openInNewWindow".into()], ..MenuConfig::default() };
         for os in ALL_OS {
             let all = spec(os);
             assert!(all.iter().any(|e| matches!(e, Entry::Submenu { id: "git", .. })));
             let spec = without_hidden(all, &config);
             assert!(!spec.iter().any(|e| matches!(e, Entry::Submenu { id: "git", .. })));
             let ids = action_ids(&spec);
-            assert!(!ids.contains(&"vcs.commit") && !ids.contains(&"vcs.cloneProject"));
+            assert!(!ids.contains(&"vcs.commit") && !ids.contains(&"file.openInNewWindow"));
             assert!(ids.contains(&"file.openProject"));
         }
         assert_eq!(action_ids(&without_hidden(spec(Os::Linux), &MenuConfig::default())), action_ids(&spec(Os::Linux)));
@@ -1042,7 +1014,7 @@ mod tests {
     }
 
     #[test]
-    fn file_menu_starts_with_a_new_submenu() {
+    fn file_menu_starts_with_open_project() {
         for os in ALL_OS {
             let menus = spec(os);
             let Some(Entry::Submenu { children: file, .. }) =
@@ -1050,21 +1022,7 @@ mod tests {
             else {
                 panic!("File menu missing on {os:?}")
             };
-            let Some(Entry::Submenu { id: "new", children: new, .. }) = file.first() else {
-                panic!("File menu does not start with New on {os:?}")
-            };
-            assert_eq!(
-                action_ids(new),
-                [
-                    "file.newProject",
-                    "workspace.create",
-                    "vcs.cloneProject",
-                    "file.new",
-                    "file.newScratchFile",
-                    "file.newUntitled"
-                ],
-                "{os:?}"
-            );
+            assert!(matches!(file.first(), Some(Entry::Action { id: "file.openProject", .. })), "{os:?}");
         }
     }
 
@@ -1259,67 +1217,62 @@ mod tests {
                 other => panic!("{id}: {other:?}"),
             }
         };
-        for id in ["view.toggleCompactMode", "view.toggleToolbar", "view.toggleToolWindowBars", "view.toggleStatusBar"]
-        {
-            assert_eq!(checked(&base, id), Some(false), "{id}");
-        }
+        assert_eq!(checked(&base, "view.toggleCompactMode"), Some(false));
         assert_eq!(checked(&base, "view.zoomIn"), None);
 
         let mut on = base.clone();
-        on.checked = vec!["view.toggleToolbar".into(), "view.zoomIn".into()];
-        assert_eq!(checked(&on, "view.toggleToolbar"), Some(true));
-        assert_eq!(checked(&on, "view.toggleStatusBar"), Some(false));
+        on.checked = vec!["view.toggleCompactMode".into(), "view.zoomIn".into()];
+        assert_eq!(checked(&on, "view.toggleCompactMode"), Some(true));
         assert_eq!(checked(&on, "view.zoomIn"), None, "plain items stay plain");
         assert_eq!(changed_menus(&render_bar(&entries, &base, &[]), &render_bar(&entries, &on, &[])), ["view"]);
     }
 
     #[test]
     fn a_clicked_check_returns_to_its_rendered_state() {
-        let mut config = MenuConfig { checked: vec!["view.toggleToolbar".into()], ..MenuConfig::default() };
+        let mut config = MenuConfig { checked: vec!["view.toggleCompactMode".into()], ..MenuConfig::default() };
         config.dynamic.insert(
-            DYNAMIC_STATUS_BAR_WIDGETS.into(),
+            DYNAMIC_TOOL_WINDOWS.into(),
             vec![DynamicItem {
-                action: "view.toggleStatusBarWidget".into(),
-                arg: Some("perf.memory".into()),
-                label: "Memory Indicator".into(),
+                action: "toolwindow.git".into(),
+                arg: Some("repository".into()),
+                label: "Git".into(),
                 checked: Some(false),
             }],
         );
         let menus = render_bar(&spec(Os::Mac), &config, &[]);
-        assert_eq!(rendered_check(&menus, "view.toggleToolbar"), Some(true));
-        assert_eq!(rendered_check(&menus, "view.toggleStatusBar"), Some(false));
-        let widget = config.dynamic[DYNAMIC_STATUS_BAR_WIDGETS][0].item_id();
+        assert_eq!(rendered_check(&menus, "view.toggleCompactMode"), Some(true));
+
+        let widget = config.dynamic[DYNAMIC_TOOL_WINDOWS][0].item_id();
         assert_eq!(rendered_check(&menus, &widget), Some(false));
         assert_eq!(rendered_check(&menus, "view.zoomIn"), None, "plain items have no state");
         assert_eq!(rendered_check(&menus, "missing"), None);
     }
 
     #[test]
-    fn status_bar_widgets_are_listed_with_their_state() {
+    fn dynamic_tool_windows_are_listed_with_their_state() {
         let mut config = MenuConfig::default();
         config.dynamic.insert(
-            DYNAMIC_STATUS_BAR_WIDGETS.into(),
+            DYNAMIC_TOOL_WINDOWS.into(),
             vec![DynamicItem {
-                action: "view.toggleStatusBarWidget".into(),
-                arg: Some("perf.memory".into()),
-                label: "Memory Indicator".into(),
+                action: "toolwindow.git".into(),
+                arg: Some("repository".into()),
+                label: "Git".into(),
                 checked: Some(true),
             }],
         );
-        let id = config.dynamic[DYNAMIC_STATUS_BAR_WIDGETS][0].item_id();
+        let id = config.dynamic[DYNAMIC_TOOL_WINDOWS][0].item_id();
         let items: Vec<RenderedItem> =
             render_bar(&spec(Os::Mac), &config, &[]).into_iter().flat_map(|menu| menu.items).collect();
         assert!(matches!(rendered_action(&items, &id), Some(RenderedItem::Action { checked: Some(true), .. })));
         assert_eq!(
             route(&spec(Os::Mac), &id),
-            Some(MenuRoute { action: "view.toggleStatusBarWidget".into(), arg: Some("perf.memory".into()) })
+            Some(MenuRoute { action: "toolwindow.git".into(), arg: Some("repository".into()) })
         );
 
-        let spec =
-            vec![sub("statusBarWidgets", "Status Bar Widgets", vec![Entry::Dynamic(DYNAMIC_STATUS_BAR_WIDGETS)])];
+        let spec = vec![sub("toolWindows", "Tool Windows", vec![Entry::Dynamic(DYNAMIC_TOOL_WINDOWS)])];
         let MenuNode::Submenu { children, .. } = &model(&spec, &[], &config)[0] else { panic!("not a submenu") };
         assert!(
-            matches!(&children[0], MenuNode::Action { checked: Some(true), arg: Some(a), .. } if a == "perf.memory")
+            matches!(&children[0], MenuNode::Action { checked: Some(true), arg: Some(a), .. } if a == "repository")
         );
     }
 
@@ -1398,19 +1351,7 @@ mod tests {
             let spec = spec(os);
             let mut found = Vec::new();
             slots(&spec, &mut found);
-            assert_eq!(
-                found,
-                [
-                    DYNAMIC_TOOL_WINDOWS,
-                    DYNAMIC_STATUS_BAR_WIDGETS,
-                    DYNAMIC_FLUTTER_BUILD,
-                    DYNAMIC_XCODE_BUILD,
-                    DYNAMIC_CMAKE_BUILD,
-                    DYNAMIC_PLUGIN_TOOLS,
-                    DYNAMIC_LAYOUTS
-                ],
-                "{os:?}"
-            );
+            assert_eq!(found, [DYNAMIC_TOOL_WINDOWS, DYNAMIC_LAYOUTS], "{os:?}");
             assert!(!action_ids(&spec).iter().any(|id| {
                 id.starts_with("toolwindow.")
                     && *id != "toolwindow.hideAll"
@@ -1501,12 +1442,10 @@ mod tests {
                 "vcs.newWorktree",
                 "vcs.worktrees",
                 "gitSubmodules",
-                "subversion",
                 "|",
                 "vcs.showLog",
                 "gitPatch",
                 "gitUncommittedChanges",
-                "gitCurrentFile",
                 "|",
                 "gitHub",
                 "vcs.manageRemotes",
@@ -1521,137 +1460,8 @@ mod tests {
             ]
         );
         let ids = action_ids(children);
-        for moved in ["vcs.showDiff", "vcs.rollback", "vcs.annotate", "vcs.localHistory", "localHistory.putLabel"] {
+        for moved in ["vcs.rollback", "vcs.stash", "vcs.createPatch", "github.pullRequests"] {
             assert!(ids.contains(&moved), "{moved} missing from the Git menu");
         }
-    }
-
-    #[test]
-    fn idea_menu_items_are_present() {
-        for os in ALL_OS {
-            let ids = action_ids(&spec(os));
-            for required in [
-                "file.newProject",
-                "file.renameProject",
-                "file.reloadAllFromDisk",
-                "file.exportSettings",
-                "file.importSettings",
-                "file.importJetBrainsSettings",
-                "file.importJetBrainsRecentProjects",
-                "file.syncSettings",
-                "file.togglePowerSave",
-                "macro.startRecording",
-                "macro.stopRecording",
-                "macro.playBack",
-                "macro.playSaved",
-                "macro.edit",
-                "navigate.toggleBookmark",
-                "navigate.showBookmarks",
-                "code.quickDefinition",
-                "code.quickTypeDefinition",
-                "localHistory.recentChanges",
-                "vim.toggle",
-                "code.saveAsLiveTemplate",
-                "editor.resetFontSize",
-                "diff.compareWithClipboard",
-                "view.quickSwitchScheme",
-                "code.cleanup",
-                "runAnything.show",
-                "layout.saveCurrent",
-                "layout.restoreCurrent",
-                "layout.save",
-                "layout.restoreDefault",
-                "toolwindow.hideActive",
-                "editor.closeOtherTabs",
-                "toolbar.customize",
-                "build.compileFile",
-            ] {
-                assert!(ids.contains(&required), "{required} missing on {os:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn flutter_build_submenu_leads_build_only_when_filled() {
-        let build_items = |config: &MenuConfig| {
-            render_bar(&spec(Os::Mac), config, &[]).into_iter().find(|m| m.id == "build").expect("Build menu").items
-        };
-        let mut config = MenuConfig::default();
-        assert!(matches!(&build_items(&config)[0], RenderedItem::Action { id, .. } if id == "build.buildProject"));
-
-        config.labels.insert("menu.build.flutter".into(), "Flutter".into());
-        config.dynamic.insert(
-            DYNAMIC_FLUTTER_BUILD.into(),
-            vec![
-                dynamic_item("flutter.build.apk", None, "Build APK"),
-                dynamic_item("flutter.build.web", None, "Build Web"),
-            ],
-        );
-        let items = build_items(&config);
-        let RenderedItem::Submenu { id, title, items: flutter, .. } = &items[0] else { panic!("no Flutter submenu") };
-        assert_eq!((id.as_str(), title.as_str(), flutter.len()), ("build.flutter", "Flutter", 2));
-        assert!(matches!(items[1], RenderedItem::Separator));
-        let model = model(&spec(Os::Mac), &[], &config);
-        let build = model.iter().find_map(|n| match n {
-            MenuNode::Submenu { id, children, .. } if id == "build" => Some(children),
-            _ => None,
-        });
-        assert!(
-            matches!(&build.unwrap()[0], MenuNode::Submenu { id, children, .. } if id == "build.flutter" && children.len() == 2)
-        );
-    }
-
-    #[test]
-    fn xcode_build_submenu_follows_flutter_when_filled() {
-        let mut config = MenuConfig::default();
-        config.dynamic.insert(
-            DYNAMIC_XCODE_BUILD.into(),
-            vec![
-                dynamic_item("xcode.cleanBuildFolder", None, "Clean Build Folder"),
-                dynamic_item("xcode.deleteDerivedData", None, "Delete DerivedData"),
-            ],
-        );
-        config.dynamic.insert(DYNAMIC_FLUTTER_BUILD.into(), vec![dynamic_item("flutter.build.ios", None, "Build iOS")]);
-        let build = render_bar(&spec(Os::Mac), &config, &[]).into_iter().find(|m| m.id == "build").unwrap().items;
-        let ids: Vec<_> = build
-            .iter()
-            .take(4)
-            .map(|i| match i {
-                RenderedItem::Submenu { id, title, items, .. } => format!("{id}:{title}:{}", items.len()),
-                RenderedItem::Separator => "-".into(),
-                _ => "?".into(),
-            })
-            .collect();
-        assert_eq!(ids, ["build.flutter:Flutter:1", "-", "build.xcode:Xcode:2", "-"]);
-    }
-
-    #[test]
-    fn build_menu_lists_recompile_and_patches_its_label() {
-        for os in ALL_OS {
-            let entries = spec(os);
-            let Entry::Submenu { children, .. } =
-                entries.iter().find(|e| matches!(e, Entry::Submenu { id: "build", .. })).unwrap()
-            else {
-                panic!("Build menu missing")
-            };
-            assert_eq!(
-                action_ids(children),
-                [
-                    "build.buildProject",
-                    "build.buildModule",
-                    "build.compileFile",
-                    "build.rebuildProject",
-                    "build.buildArtifacts",
-                ],
-                "{os:?}"
-            );
-            assert!(!fires_natively(&entries, "build.compileFile"));
-        }
-        let entries = spec(Os::Mac);
-        let mut base = MenuConfig::default();
-        base.labels.insert("menu.build.compileFile".into(), "Recompile".into());
-        let mut active = base.clone();
-        active.labels.insert("menu.build.compileFile".into(), "Recompile 'Main.java'".into());
-        assert_eq!(changed_menus(&render_bar(&entries, &base, &[]), &render_bar(&entries, &active, &[])), ["build"]);
     }
 }

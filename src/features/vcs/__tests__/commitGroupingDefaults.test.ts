@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../commitSelection", () => ({ currentPlan: vi.fn() }));
+
 async function freshCommitStore() {
   vi.resetModules();
   return (await import("../commitStore")).useCommit.getState();

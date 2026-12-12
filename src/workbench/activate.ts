@@ -5,7 +5,6 @@
 import { installToolWindowAvailability } from "./toolwindows/availability";
 import { openPolicy } from "./projectWindow";
 import { setContext } from "@/platform/context";
-import { isRemoteWindow, projectLocation, useRemote } from "@/platform/remote";
 import { useProject } from "@/platform/project";
 import {
   provideNotificationService,
@@ -19,7 +18,6 @@ import { installBrowserGuards } from "./browserGuards";
 import { installDistractionFree } from "./distractionFree";
 import { installZenMode } from "./zenMode";
 import { installNarrowWindow } from "./narrowWindow";
-import { installFileDrop } from "./fileDrop";
 import { installFocusTracking } from "./focus";
 import { installFocusScopeTracking } from "@/ui/focusScope";
 import { clearProjectNotifications, installNotifyEvents, notificationServiceImpl } from "./notificationStore";
@@ -43,15 +41,15 @@ export function activateWorkbench(): () => void {
 
   const syncProjectContext = () => {
     const project = useProject.getState().project;
-    setContext("projectLocal", !!project && !isRemoteWindow() && !useProject.getState().lightEdit);
-    setContext("projectRemote", !!project && isRemoteWindow());
+    setContext("projectLocal", !!project && !useProject.getState().lightEdit);
+    setContext("projectRemote", false);
     setContext("workspaceOpen", !!project?.workspace);
     setContext("projectAttached", !!project?.workspace && project.workspace.projects[0] === project.root);
     setContext("workspaceContainer", !!project?.workspace && project.workspace.projects[0] !== project.root);
     setContext("projectOpenAsk", openPolicy() === "ask");
   };
   // Synchronous so the frame's first render after opening already has the project's layout.
-  let prevLocation = projectLocation(useProject.getState().project?.root);
+  let prevLocation = useProject.getState().project?.root ?? null;
   const onProject = (scope: string | null) => {
     setContext("projectOpen", scope !== null);
     syncProjectContext();
@@ -61,7 +59,7 @@ export function activateWorkbench(): () => void {
   onProject(prevLocation);
   const unsubProject = useProject.subscribe((s, prev) => {
     syncProjectContext();
-    const nextLocation = projectLocation(s.project?.root);
+    const nextLocation = s.project?.root ?? null;
     if (nextLocation === prevLocation && s.lightEdit === prev.lightEdit) return;
     prevLocation = nextLocation;
     // The previous project's notifications (and their actions) no longer apply.
@@ -71,7 +69,6 @@ export function activateWorkbench(): () => void {
 
   const disposers = [
     unsubProject,
-    useRemote.subscribe(syncProjectContext),
     registerShellActions(),
     installToolWindowActions(),
     installToolWindowLayoutsSync(),
@@ -86,7 +83,6 @@ export function activateWorkbench(): () => void {
     installNotifyEvents(),
     installBrowserGuards(),
     installWebSessionGuard(),
-    installFileDrop(),
     registerWorkbenchBanner({ id: "workbench.webConnection", component: WebConnectionBanner }),
     registerOverlay({ id: "workbench.customizeToolbar", component: MainToolbarDialogHost }),
     registerOverlay({ id: "workbench.backgroundTasks", component: BackgroundTasksHost }),

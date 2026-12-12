@@ -42,7 +42,6 @@ import {
 } from "@/editor/api";
 import { findChangedRanges, setFindOpen } from "@/editor/core/cm/find";
 import { codeSoftWraps, softWrapActive } from "@/editor/core/cm/prefs";
-import { useDocMeta } from "@/editor/core/model/document";
 import { unifiedChunkRows } from "./chunkRows";
 import { smoothScrollIntoView } from "@/editor/core/cm/smoothScroll";
 import { FindPanel, searchAgain, seedFind, type FindTarget } from "@/editor/core/view/FindBar";
@@ -50,18 +49,16 @@ import { executeAction, getAction } from "@/platform/actions";
 import { auxiliaryWindow } from "@/platform/auxWindow";
 import { setContext } from "@/platform/context";
 import { editorPrefs } from "@/platform/editorSettings";
-import { call, commands, isTauri } from "@/platform/ipc";
+import { call, commands } from "@/platform/ipc";
 import { reducedMotion } from "@/platform/motion";
 import { bindingsFor, normalizeBinding, registerKeyClaim, shortcutLabel, strokeOf } from "@/platform/keymap";
 import { tx } from "@/platform/i18n";
 import { DiffFilesPopup } from "./DiffFilesPopup";
 import { useProject } from "@/platform/project";
-import { isVirtualUri } from "@/platform/virtualDocs";
-import { isRemoteWindow } from "@/platform/remote";
 import { useWorkflowSettings } from "@/platform/workflowSettings";
 import { Button, Icon, IconButton, Select, Spinner, T, isPopupOpen, showContextMenu, type MenuItem } from "@/ui";
 import { registerSoftWrapSurface } from "@/workbench/softWrap";
-import { editorService, notifications, usePaneShown, type EditorInput } from "@/workbench/contributions";
+import { notifications, usePaneShown, type EditorInput } from "@/workbench/contributions";
 import {
   cachedLanguageFor,
   changedLineGutters,
@@ -544,7 +541,6 @@ function TwoPaneDiff({
   toolbarActions,
   onNeighbour,
   skipUnchangedFiles = true,
-  onJumpToSource,
   onClose,
   fit = false,
   viewState,
@@ -716,18 +712,9 @@ function TwoPaneDiff({
       got?.a?.release();
       got?.b?.release();
       setAttached(null);
-      // The pane's revision session ends with it: a file that stays open keeps
-      // its document, so the servers go back to the working copy it shows. A
-      // file nobody else has open closes with the pane, and the backend drops
-      // the session's bookkeeping with the document.
-      queueMicrotask(() => {
-        if (isTauri() && useDocMeta.getState()[path]) void commands.lspRestoreRevision(path).catch(() => {});
-      });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sidesKey, needsAttach, metadataLoading]);
-
-  const [sourceIsDir, setSourceIsDir] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     if (!attached) return;
@@ -744,23 +731,14 @@ function TwoPaneDiff({
     const ticket = ++reloadTicket.current;
     try {
       const paths = [sideFile(left, path), sideFile(right, path)].filter((p): p is string => !!p);
-      let dir = false;
       const [a, b, modeA, modeB, probes] = await Promise.all([
         attached.a ? null : loadSide(path, left),
         attached.b ? null : loadSide(path, right),
         modeLeft === undefined ? loadSideMode(path, left) : modeLeft,
         modeRight === undefined ? loadSideMode(path, right) : modeRight,
-        Promise.all(
-          paths.map((p) =>
-            call(commands.fsProbe(p)).catch((e) => {
-              if (/\bis a directory\b/i.test(errorMessage(e))) dir = true;
-              return null;
-            }),
-          ),
-        ),
+        Promise.all(paths.map((p) => call(commands.fsProbe(p)).catch(() => null))),
       ]);
       if (ticket !== reloadTicket.current) return;
-      setSourceIsDir(dir ? path : null);
       const isBinary = probes.some((p) => p?.binary);
       if (cacheableRevs) {
         if (sidesCache.size >= 500) {
@@ -1545,27 +1523,6 @@ function TwoPaneDiff({
     [updateChunkInfo, input_, openNeighbour],
   );
 
-  // A file-backed side is the source; for a diff of revisions (Git Log, Compare) the
-  // working copy of the path is, while it exists. Probed once per diff.
-  const fileSource = sideFile(left, path) ?? sideFile(right, path);
-  const [onDisk, setOnDisk] = useState<string | null>(null);
-  useEffect(() => {
-    // A virtual path (a plugin's text diff) names no file on disk.
-    if (metadataLoading || gitlink || fileSource || isVirtualUri(path)) return;
-    let alive = true;
-    void call(commands.fsProbe(path)).then(
-      () => alive && setOnDisk(path),
-      () => alive && setOnDisk(null),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [path, fileSource, gitlink, metadataLoading]);
-  const worktreeSource = onDisk === path ? path : null;
-  const statusDir = useVcs((s) => s.status.some((f) => stripSlash(f.path) === stripSlash(path) && f.dir));
-  const isDir = !gitlink && (statusDir || sourceIsDir === path);
-  const source = gitlink || metadataLoading || isDir ? null : (fileSource ?? worktreeSource);
-
   const toWorkingCopy = useCallback(
     async (view: EditorView, offset: number): Promise<WorkingCopyTarget> => {
       const text = await readWorkingText(path);
@@ -1574,40 +1531,6 @@ function TwoPaneDiff({
     },
     [path],
   );
-
-  const jumpToSource = useCallback(() => {
-    if (gitlink || metadataLoading || isDir) return;
-    const views = viewsRef.current;
-    const fileA = sideFile(left, path);
-    const fileB = sideFile(right, path);
-    const side = views?.a ? focusedSide.current : views?.unifiedOnLeft ? "a" : "b";
-    const v = (side === "a" && views?.a) || views?.b;
-    const own = side === "a" ? fileA : fileB;
-    const file = own ?? fileB ?? fileA ?? worktreeSource;
-    if (!file) return;
-    const open = (line: number, col: number) => {
-      void Promise.resolve(indexDoc?.save())
-        .then(() => {
-          onJumpToSource?.();
-          return editorService().openFile(file, { selection: { line, col }, focus: true });
-        })
-        .catch(() => {}); // Keep the diff visible if its staged draft could not be saved.
-    };
-    if (!v) return open(0, 0);
-    const head = v.state.selection.main.head;
-    const at = v.state.doc.lineAt(head);
-    if (own) return open(at.number - 1, head - at.from);
-    // The pane shows another version of the file: follow the diff to the line there.
-    const from = v.state.doc;
-    const known =
-      views && (file === fileB ? displayedDoc(views, "b") : file === fileA ? displayedDoc(views, "a") : undefined);
-    void (known ? Promise.resolve(known.toString()) : readWorkingText(file)).then((text) => {
-      if (text === null) return open(at.number - 1, head - at.from);
-      const to = Text.of(text.split(/\r?\n/));
-      const line = mapLine(Chunk.build(from, to), at.number - 1, from, to);
-      open(line, to.line(line + 1).text === at.text ? head - at.from : 0);
-    });
-  }, [left, right, path, worktreeSource, onJumpToSource, indexDoc, gitlink, metadataLoading, isDir]);
 
   const currentChunk = (useFocusedPane = false, fallback = true): { chunk: Chunk; index: number } | undefined => {
     const views = viewsRef.current;
@@ -1742,13 +1665,12 @@ function TwoPaneDiff({
   const showInExternalTool = () => {
     const views = viewsRef.current;
     if (!views || !canExternal) return false;
-    const remote = isRemoteWindow();
     const sideOf = async (s: Side) => {
       const side = s === "a" ? left : right;
       const att = s === "a" ? attached?.a : attached?.b;
       const file = sideFile(side, path);
       const name = baseName((side.type === "rev" && side.path) || file || path) || "content";
-      if (file && att && !remote) {
+      if (file && att) {
         await att.save();
         return { path: file, text: null, name };
       }
@@ -1984,7 +1906,7 @@ function TwoPaneDiff({
   const nav = useRef<DiffNavigator>({
     next: () => step(1),
     prev: () => step(-1),
-    jumpToSource,
+    jumpToSource: () => {},
     applyChange,
     file,
     showSettings,
@@ -2001,7 +1923,7 @@ function TwoPaneDiff({
     Object.assign(nav.current, {
       next: () => step(1),
       prev: () => step(-1),
-      jumpToSource,
+      jumpToSource: () => {},
       applyChange,
       file,
       showSettings,
@@ -2075,7 +1997,6 @@ function TwoPaneDiff({
     ? canStageIndex
     : // Git's index: a working copy of another system has none.
       editableB && isWorktree(right) && left.type === "rev" && !!useVcs.getState().root && hasIndex(path);
-  const hasSource = !!source;
 
   const paneTitle = (s: DiffSide): PaneTitle => {
     if (s.type === "worktree" || s.type === "text") return { label: sideLabel(s), detail: s.labelDetail };
@@ -2184,15 +2105,6 @@ function TwoPaneDiff({
                 onClick={() => file(1)}
               />
             </>
-          )}
-          {hasSource && (
-            <IconButton
-              icon="edit"
-              title="Jump to Source"
-              shortcut={shortcutLabel("diff.jumpToSource")}
-              size="small"
-              onClick={jumpToSource}
-            />
           )}
           <span className={styles.sep} />
           {canSwap && (

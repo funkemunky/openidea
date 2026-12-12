@@ -1,6 +1,6 @@
 import { writeClipboardText } from "@/platform/clipboard";
 import { gateByVcsKind } from "./vcsKind";
-import { useBookmarkPopups } from "@/features/search/bookmarks/store";
+import { useBookmarkPopups } from "@/features/vcs/bookmarks/store";
 import { commitBookmarkPath, parseCommitBookmark } from "./logBookmarks";
 import { canApplyCommits, commitKey, commitRepo } from "./multiRoot";
 /**

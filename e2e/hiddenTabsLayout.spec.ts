@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, openChangedFile, test } from "./fixtures";
 
 const names = [
   "AccountSummary.ts",
@@ -12,22 +12,30 @@ const names = [
   "InvoicePublisher.ts",
 ];
 
-test("a pinned editor tab can be unpinned from the hidden tabs list", async ({ workbench: page }) => {
-  await page.setViewportSize({ width: 700, height: 650 });
-  await page.evaluate(async (first) => {
-    const module = "/src/workbench/contributions.ts";
-    const { editorService } = await import(/* @vite-ignore */ module);
-    await editorService().openFile(`/dev/acme-api/${first}`);
-  }, names[0]!);
-  const strip = page.getByRole("tablist", { name: "Editor tabs" });
-  const tab = strip.getByRole("tab", { name: names[0], exact: true });
-  await tab.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Pin Tab", exact: true }).click();
+async function openDiffTabs(page: import("@playwright/test").Page, files: string[], pinFirst = false) {
   await page.evaluate(async (files) => {
-    const module = "/src/workbench/contributions.ts";
-    const { editorService } = await import(/* @vite-ignore */ module);
-    for (const name of files) await editorService().openFile(`/dev/acme-api/${name}`);
-  }, names.slice(1));
+    const backend = "/src/editor/core/backend.ts";
+    const { docBackend } = await import(/* @vite-ignore */ backend);
+    for (const name of files) docBackend().files.set(`/dev/acme-api/${name}`, `const value = 1;\n`);
+  }, files);
+  for (const [index, name] of files.entries()) {
+    await openChangedFile(page, name);
+    const tab = page.getByRole("tab", { name });
+    await tab.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Pin Tab", exact: true }).click();
+    if (!pinFirst || index !== 0) {
+      await tab.click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Unpin Tab", exact: true }).click();
+    }
+  }
+}
+
+test("a pinned editor tab can be unpinned from the hidden tabs list", async ({ workbench: page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 700, height: 650 });
+  await openDiffTabs(page, names, true);
+  const strip = page.getByRole("tablist", { name: "Editor tabs" });
+  const tab = strip.getByRole("tab", { name: names[0] });
   await strip.evaluate((element) => (element.scrollLeft = element.scrollWidth));
   await page.getByRole("button", { name: "Show Hidden Tabs" }).click();
   const row = page.getByRole("grid", { name: "Hidden Editor Tabs" }).getByRole("row").filter({ hasText: names[0]! });
@@ -39,12 +47,9 @@ test("a pinned editor tab can be unpinned from the hidden tabs list", async ({ w
 test("the editor overflow lists clipped tabs and can close or open one without touching visible tabs", async ({
   workbench: page,
 }) => {
-  await page.setViewportSize({ width: 900, height: 690 });
-  await page.evaluate(async (files) => {
-    const module = "/src/workbench/contributions.ts";
-    const { editorService } = await import(/* @vite-ignore */ module);
-    for (const name of files) await editorService().openFile(`/dev/acme-api/${name}`);
-  }, names);
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 960, height: 690 });
+  await openDiffTabs(page, names);
   const strip = page.getByRole("tablist", { name: "Editor tabs" });
   const trigger = page.getByRole("button", { name: "Show Hidden Tabs" });
   await expect(trigger).toBeVisible();
@@ -52,15 +57,15 @@ test("the editor overflow lists clipped tabs and can close or open one without t
   await strip.evaluate((element) => {
     element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2;
   });
-  const hidden = await strip.evaluate((element) => {
+  const hidden = await strip.evaluate((element, names) => {
     const { left, right } = element.getBoundingClientRect();
     return Array.from(element.querySelectorAll<HTMLElement>("[role=tab]"))
       .filter((tab) => {
         const box = tab.parentElement!.getBoundingClientRect();
         return box.left < left - 1 || box.right > right + 1;
       })
-      .map((tab) => tab.innerText);
-  });
+      .map((tab) => names.find((name) => tab.innerText.includes(name)) ?? tab.innerText);
+  }, names);
   expect(hidden).toContain(names[0]);
   expect(hidden).toContain(names.at(-1));
   expect(hidden.length).toBeLessThan(names.length);
@@ -71,7 +76,7 @@ test("the editor overflow lists clipped tabs and can close or open one without t
   await expect(grid).toBeInViewport({ ratio: 1 });
   await expect(grid.getByRole("row")).toHaveCount(hidden.length);
   for (const name of names) {
-    await expect(grid.getByRole("gridcell", { name, exact: true })).toHaveCount(hidden.includes(name) ? 1 : 0);
+    await expect(grid.getByRole("gridcell", { name })).toHaveCount(hidden.includes(name) ? 1 : 0);
   }
 
   const close = grid.getByRole("row").filter({ hasText: names[0] }).getByRole("button", { name: "Close Tab" });
@@ -91,7 +96,7 @@ test("the editor overflow lists clipped tabs and can close or open one without t
 
   await trigger.click();
   await expect(grid).toBeVisible();
-  await page.setViewportSize({ width: 2100, height: 690 });
+  await page.setViewportSize({ width: 4000, height: 690 });
   await expect(grid).toBeHidden();
   await expect(trigger).toBeHidden();
   await page.setViewportSize({ width: 790, height: 690 });

@@ -7,8 +7,12 @@ import { lineInlays } from "../src/features/vcs/lineInlays";
 
 export function openReviewComment(content: HTMLElement) {
   const view = EditorView.findFromDOM(content)!;
-  const { id } = requestNewComment(1, "build.gradle.kts", null, newCommentLocation("right", 1, 1));
+  const visibleLine = content.querySelector(".cm-line")!;
+  const line = view.state.doc.lineAt(view.posAtDOM(visibleLine)).number;
+  const { id } = requestNewComment(1, "build.gradle.kts", null, newCommentLocation("right", line, line));
   view.dispatch({
-    effects: StateEffect.appendConfig.of(lineInlays([{ key: id, line: 0, content: <NewCommentInlay id={id} /> }])),
+    effects: StateEffect.appendConfig.of(
+      lineInlays([{ key: id, line: line - 1, content: <NewCommentInlay id={id} /> }]),
+    ),
   });
 }

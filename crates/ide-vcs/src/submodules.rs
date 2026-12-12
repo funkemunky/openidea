@@ -75,9 +75,6 @@ impl Repo {
     /// ones are left alone: Update Project updates those without detaching a checked-out branch.
     pub fn init_submodules(&self, cancel: &CancellationToken, on_output: &dyn Fn(String)) -> IdeResult<()> {
         let _scope = self.execution_scope();
-        if !crate::execution_allowed() {
-            return Err(IdeError::invalid("Submodule initialization requires a trusted project"));
-        }
         let paths: Vec<String> =
             self.uninitialized_submodules()?.iter().map(|path| ide_core::ipc_path::to_ipc(path)).collect();
         if paths.is_empty() {
@@ -92,9 +89,6 @@ impl Repo {
     /// Copies the submodule URLs in `.gitmodules` to the repository and submodule configs.
     pub fn sync_submodules(&self, cancel: &CancellationToken, on_output: &dyn Fn(String)) -> IdeResult<()> {
         let _scope = self.execution_scope();
-        if !crate::execution_allowed() {
-            return Err(IdeError::invalid("Submodule sync requires a trusted project"));
-        }
         cli::run_streaming(self.root(), &["submodule", "sync", "--recursive"], cancel, on_output)
     }
 
@@ -106,9 +100,6 @@ impl Repo {
         restore_checkout: bool,
     ) -> IdeResult<()> {
         let _scope = self.execution_scope();
-        if !crate::execution_allowed() {
-            return Err(IdeError::invalid("Submodule rollback requires a trusted project"));
-        }
         let rel = self.rel_path(path)?;
         let index = self.diff_entry_at(path, ":0")?;
         let head = if source == SubmoduleRollbackSource::Head { self.head()?.1 } else { None };
@@ -186,9 +177,6 @@ impl Repo {
         // The superproject's git runs it; the submodule can only restrict what it may do.
         let _parent = parent.execution_scope();
         let _scope = self.execution_scope();
-        if !crate::execution_allowed() {
-            return Err(IdeError::invalid("Submodule update requires a trusted project"));
-        }
         let relative = self
             .root()
             .strip_prefix(parent.root())

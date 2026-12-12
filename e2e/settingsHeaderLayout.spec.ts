@@ -6,10 +6,10 @@ test("keeps the current settings page name readable when the path is wider than 
   await page.keyboard.press("Meta+,");
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
   const search = settings.getByRole("textbox", { name: "Search settings" });
-  await search.fill("Maven");
+  await search.fill("Log");
   const path = settings.getByLabel("Breadcrumb", { exact: true });
-  const parent = path.getByText("Build, Execution, Deployment", { exact: true });
-  const current = path.getByText("Maven", { exact: true });
+  const parent = path.getByText("Version Control", { exact: true });
+  const current = path.getByText("Log", { exact: true });
   await expect(current).toBeVisible();
   await search.clear();
 
@@ -39,8 +39,8 @@ test("dirty settings keep scope labels and navigation inside the page header", a
   await page.evaluate(async () => {
     const path = "/src/features/settings/model/staging.ts";
     const { selectPage, stage } = await import(/* @vite-ignore */ path);
-    stage("languages.node", "project", "languages.node.interpreter", "/custom/node");
-    selectPage("languages.node");
+    stage("vcs.git", "project", "vcs.git.executable", "/custom/git");
+    selectPage("vcs.git");
   });
   const scope = page.getByRole("radiogroup", { name: "Settings scope" });
   const reset = page.getByRole("button", { name: "Reset", exact: true });

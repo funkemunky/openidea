@@ -21,8 +21,7 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mocks.nativeOpen, save: mocks.nativeSave }));
 vi.mock("./messages", async (original) => ({ ...(await original<object>()), confirm: mocks.confirm }));
 
-import { choosePath, choosePaths, chooseSavePath } from "@/platform/choosePath";
-import { useRemote } from "@/platform/remote";
+import { choosePath, choosePaths, chooseSavePath, setCommandsRunElsewhere } from "@/platform/choosePath";
 import { InputDialogsHost, parentPath } from "./inputDialogs";
 
 const tree: Record<string, [string, "dir" | "file"][]> = {
@@ -64,14 +63,14 @@ beforeEach(() => {
       return { status: "ok", data: "file" };
     return { status: "error", error: { kind: "notFound", message: "not found", detail: null } };
   });
-  useRemote.setState({ session: { root: "/srv/app", os: "linux", commands: [] } as never });
+  setCommandsRunElsewhere(true);
   render(<InputDialogsHost />);
 });
 
 afterEach(() => {
   for (const d of screen.queryAllByRole("dialog")) fireEvent.click(within(d).getByRole("button", { name: "Cancel" }));
   cleanup();
-  useRemote.setState({ session: null });
+  setCommandsRunElsewhere(false);
   vi.clearAllMocks();
 });
 

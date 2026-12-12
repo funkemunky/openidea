@@ -41,7 +41,7 @@ import { pausedBranchRebase } from "./branchRebase";
 import { loadLogDetails } from "./logDetails";
 import { isProtectedRemoteBranch } from "./branches";
 import { showLocalChanges } from "./commitUi";
-import { checkReviewedApply, modifyReviewedApply } from "./applyCommitChecks";
+import { checkReviewedApply } from "./applyCommitChecks";
 import { ensureCommitIdentity } from "./commitIdentity";
 import { promptApplyCommitMessage } from "./CommitMessageDialog";
 import { reloadLog, useGitLog } from "./logStore";
@@ -352,10 +352,8 @@ async function reviewApplyContinuation(
     };
     applyRetryDrafts.set(repo, operation);
     const isCurrent = () => useProject.getState().project === project && operationInRepo(repo) === op;
-    const updated = isCurrent() && (await modifyReviewedApply(repo, review, isCurrent));
-    if (!updated || !isCurrent()) return;
-    operation.checkpoint = updated.checkpoint;
-    if (!(await checkReviewedApply(repo, updated, message, options, isCurrent))) return;
+    if (!isCurrent()) return;
+    if (!(await checkReviewedApply(repo, review, message, options, isCurrent))) return;
     if (!(await ensureCommitIdentity([repo], false)) || !isCurrent()) return;
     return {
       operation,

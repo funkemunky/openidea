@@ -1,9 +1,9 @@
-import { expect, openFromTree, test } from "./fixtures";
+import { expect, openChangedFile, test } from "./fixtures";
 
 test("Quick Switch Scheme stays centered and opens its numbered choices without leaving the editor", async ({
   workbench: page,
 }) => {
-  const editor = await openFromTree(page, "build.gradle.kts");
+  const editor = await openChangedFile(page, "build.gradle.kts");
   const content = editor.locator(".cm-content");
   await content.focus();
   const root = page.locator("html");

@@ -1,4 +1,5 @@
-import type { OutlineItem, Pos } from "@/platform/ipc";
+import type { OutlineItem } from "@/editor/core/outlineTypes";
+import type { Pos } from "@/platform/ipc";
 
 const before = (a: Pos, b: Pos) => a.line < b.line || (a.line === b.line && a.col <= b.col);
 

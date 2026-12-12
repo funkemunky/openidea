@@ -24,21 +24,21 @@ test("Keymap fits a narrow Settings pane and keeps shortcut editing reachable", 
     expect.poll(() => body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await fitPane();
 
-  await search.fill("Reformat Code");
+  await search.fill("Commit and Push…");
   const tree = settings.getByRole("tree", { name: "Actions", exact: true });
   const action = tree
     .getByRole("treeitem")
-    .filter({ hasText: /Reformat Code/ })
+    .filter({ hasText: /Commit and Push…/ })
     .first();
   await action.click();
   await settings.getByRole("button", { name: "Add Keyboard Shortcut", exact: true }).click();
-  const recorder = page.getByRole("dialog", { name: /Keyboard Shortcut: Reformat Code/ });
+  const recorder = page.getByRole("dialog", { name: /Keyboard Shortcut: Commit and Push…/ });
   await recorder.getByRole("textbox", { name: "First stroke" }).press("Control+Alt+Shift+F8");
   await expect(recorder.getByText("No conflicts")).toBeVisible();
   await recorder.getByRole("button", { name: "OK", exact: true }).click();
   await expect(action.locator("kbd").filter({ hasText: "F8" })).toHaveCount(1);
 
-  const title = action.getByText(/Reformat Code/).first();
+  const title = action.getByText(/Commit and Push…/).first();
   await expect.poll(() => title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await tree.evaluate((el) => {
     el.scrollLeft = el.scrollWidth;

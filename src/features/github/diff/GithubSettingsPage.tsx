@@ -119,10 +119,7 @@ export function GithubSettingsPage() {
               {ghMissing ? (
                 <T>Install GitHub CLI (`gh`) to switch between multiple GitHub accounts.</T>
               ) : value ? (
-                <T>
-                  Passes this account&apos;s GH_TOKEN to processes started in this project (terminals, agents, Git, and
-                  run configurations).
-                </T>
+                <T>Passes this account&apos;s GH_TOKEN to Git operations for this repository.</T>
               ) : (
                 <T>Uses GitHub CLI&apos;s active account without setting GH_TOKEN in the project environment.</T>
               )}
@@ -147,7 +144,6 @@ export function GithubSettingsPage() {
       </section>
       {signingIn && (
         <CliSignInDialog
-          target={{ kind: "gh" }}
           onClose={() => setSigningIn(false)}
           onCompleted={() => void refreshAfterGithubSignIn(prevLoginsRef.current)}
         />

@@ -10,12 +10,10 @@ import {
   registerOverlay,
   registerStatusItem,
 } from "@/workbench/contributions";
-import { _provideCodePreview, _provideCopyPathChooser, _provideDocumentAttacher, editorsFor } from "@/editor/api";
+import { _provideCodePreview, _provideCopyPathChooser, _provideDocumentAttacher } from "@/editor/api";
+import { LspPopups } from "@/editor/lsp/Popups";
 import { openCopyPathChooser } from "./copyPathChooser";
 import { isUntitledUri } from "@/platform/virtualDocs";
-import { formatDocument } from "@/editor/lsp/format";
-import { chooserTitle, locationItems, pinToFind } from "@/editor/lsp/navigation";
-import { openPopup } from "@/editor/lsp/popupStore";
 import { editorController, useTabs } from "./controller";
 import {
   canMaximizeInSplit,
@@ -26,26 +24,16 @@ import {
 } from "./splitSizes";
 import { previewExtensions } from "./cm/preview";
 import { registerEditorActions } from "./actions";
-import { registerLibrarySourcesActions } from "./librarySources";
 import { installColorScheme } from "./colorSchemeRuntime";
 import { documentBanner } from "./view/Banner";
 import { EditorAreaView } from "./view/EditorArea";
 import { GotoLineDialog } from "./view/GotoLineDialog";
 import { PasteHistoryDialogHost, registerPasteHistoryActions } from "./view/PasteHistoryDialog";
-import { NavBarPopup } from "./view/NavBarPopup";
 import { installClipboardTracking } from "./clipboardHistory";
 import { installEmbeddedDocumentHost } from "./embeddedDocuments";
-import {
-  CaretStatus,
-  EncodingStatus,
-  IndentStatus,
-  LineEndingStatus,
-  ReadOnlyStatus,
-  StatusBarBreadcrumbs,
-} from "./view/StatusItems";
+import { CaretStatus } from "./view/StatusItems";
 
 /** The workbench navigation bar (View › Appearance › Navigation Bar). */
-export { Breadcrumbs } from "./view/StatusItems";
 
 export function activate(): void | (() => void) {
   const ctrl = editorController();
@@ -78,18 +66,6 @@ export function activate(): void | (() => void) {
     keepSavedTabs: () => ctrl.keepSavedTabs(),
     flushSession: () => ctrl.saveSession(),
     documentHistory: (command) => ctrl.documentHistory(command),
-    chooseDeclaration: async (targets, name, anchor) =>
-      openPopup({
-        kind: "list",
-        anchor,
-        title: chooserTitle("declaration", name, targets.length),
-        items: await locationItems(targets),
-        pin: pinToFind(name, targets),
-      }),
-    reformat: async (path) => {
-      const handle = editorsFor(path)[0];
-      return !!handle && (await formatDocument(handle.view, { explicit: false, selectionOnly: false })).applied;
-    },
     snapshotSplitLayouts: () => snapshotSplitLayouts(useTabs.getState().layout),
     canMaximizeActiveSplit: () => {
       const { layout, activePane } = useTabs.getState();
@@ -113,60 +89,20 @@ export function activate(): void | (() => void) {
   const disposers = [
     installColorScheme(),
     provideEditorArea(EditorAreaView),
-    registerEditorActions(),
-    registerLibrarySourcesActions(),
+    registerEditorActions({ gitOnly: true }),
     registerPasteHistoryActions(),
     registerEditorBanner(documentBanner),
+    registerOverlay({ id: "editor.popups", component: LspPopups }),
     registerOverlay({ id: "editor.gotoLine", component: GotoLineDialog }),
     registerOverlay({ id: "editor.pasteHistory", component: PasteHistoryDialogHost }),
-    registerOverlay({ id: "editor.navigationBar", component: NavBarPopup }),
     installClipboardTracking(),
     installEmbeddedDocumentHost((path, doc) => ctrl.adoptDocument(path, doc)),
-    registerStatusItem({
-      id: "editor.breadcrumbs",
-      align: "left",
-      priority: 0,
-      component: StatusBarBreadcrumbs,
-      title: "Navigation Bar",
-    }),
     registerStatusItem({
       id: "editor.caret",
       align: "right",
       priority: 20,
       component: CaretStatus,
       title: "Line:Column Number",
-      lightEdit: true,
-    }),
-    registerStatusItem({
-      id: "editor.lineEnding",
-      align: "right",
-      priority: 30,
-      component: LineEndingStatus,
-      title: "Line Separator",
-      lightEdit: true,
-    }),
-    registerStatusItem({
-      id: "editor.encoding",
-      align: "right",
-      priority: 40,
-      component: EncodingStatus,
-      title: "File Encoding",
-      lightEdit: true,
-    }),
-    registerStatusItem({
-      id: "editor.indent",
-      align: "right",
-      priority: 50,
-      component: IndentStatus,
-      title: "Indentation",
-      lightEdit: true,
-    }),
-    registerStatusItem({
-      id: "editor.readOnly",
-      align: "right",
-      priority: 55,
-      component: ReadOnlyStatus,
-      title: "Read-only Attribute",
       lightEdit: true,
     }),
   ];

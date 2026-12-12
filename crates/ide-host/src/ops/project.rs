@@ -86,17 +86,17 @@ pub fn close_project(host: &Host, window: &str) {
 /// Effective settings for the window's project, or global settings without one.
 #[command(trust = always, desktop_body = sync)]
 pub fn settings_get(host: &Host, window: &str) -> Settings {
-    host.with_settings_sync_password(host.with_proxy_password(match host.project(window) {
+    host.with_proxy_password(match host.project(window) {
         Ok(p) => p.settings.effective(),
         Err(_) => host.global_settings.effective(),
-    }))
+    })
 }
 
 /// Defaults plus the global layer, without any project's values: what new
 /// projects (and projects without their own value) get.
 #[command(trust = always)]
 pub fn settings_get_global(host: &Host) -> Settings {
-    host.with_settings_sync_password(host.with_proxy_password(host.global_settings.effective()))
+    host.with_proxy_password(host.global_settings.effective())
 }
 
 /// Read the same host-wide value for the close dialog and the idle timer: another project's
@@ -122,23 +122,8 @@ pub fn settings_removed_theme(host: &Host, window: &str) -> Option<String> {
 /// What a changed setting `key` starts or stops right away. Both `settings_set` commands (this
 /// crate's and the desktop's) call it after writing the value.
 pub fn apply_setting(host: &Arc<Host>, window: &str, key: &str) {
-    if key == "mcpServer" || key.starts_with("mcpServer.") {
-        host.mcp.apply(host);
-    }
-    if key == "agents" || key == "agents.automations" || key.starts_with("agents.automations.") {
-        let h = host.clone();
-        host.runtime.spawn_blocking(move || {
-            h.automations.sync_boot_service(&h);
-            h.automations.broadcast_changed(&h);
-        });
-    }
     if key == "terminal" || key.starts_with("terminal.") {
         super::term::apply_output_rate(host, window);
-    }
-    if "languages.typescript.watchProblems".starts_with(key)
-        && let Some(watch) = host.project(window).ok().and_then(|p| p.tsc_watch.clone())
-    {
-        watch.apply(&host.runtime);
     }
 }
 
@@ -207,46 +192,6 @@ pub fn project_workspace_members(host: &Host, window: &str) -> IdeResult<Vec<Wor
         .collect())
 }
 
-/// Sets a `projectStructure.*` key in the settings of `root`, a project attached to the window's
-/// project (Mark Directory as there). Every open window holding that project follows.
-/// Like `project_workspace_members`, its `for_project` settings re-parse runs off the IPC thread.
-#[command(trust = always, desktop_body = spawn)]
-pub fn project_workspace_member_set(
-    host: &Arc<Host>,
-    window: &str,
-    root: PathBuf,
-    key: String,
-    value: String,
-) -> IdeResult<()> {
-    let project = host.project(window)?;
-    if !project.attached_roots().contains(&root) {
-        return Err(ide_core::IdeError::invalid("Not a project attached to this one"));
-    }
-    if !key.starts_with("projectStructure.") {
-        return Err(ide_core::IdeError::invalid(format!("{key} is not a Project Structure setting")));
-    }
-    let value: serde_json::Value =
-        serde_json::from_str(&value).map_err(|e| ide_core::IdeError::invalid(e.to_string()))?;
-    project.settings.for_project(&root).set(SettingsScope::Project, &key, value)?;
-    let affected: Vec<_> = host
-        .projects()
-        .into_iter()
-        .filter(|p| p.root == root || p.member_excludes.read().contains_key(&root))
-        .collect();
-    host.runtime.spawn_blocking(move || {
-        for p in affected {
-            if p.root == root {
-                p.settings.reload();
-                p.sink.emit(IdeEvent::SettingsChanged { key: key.clone() });
-            }
-            p.invalidate_scans();
-            p.refresh_index_scope();
-            p.sink.emit(IdeEvent::ProjectRootsChanged { root: p.root.clone().into() });
-        }
-    });
-    Ok(())
-}
-
 #[command(trust = always)]
 pub fn cancel_request(host: &Host, id: RequestId) {
     host.cancel_request(id);
@@ -265,34 +210,10 @@ pub fn active_tasks(host: &Host) -> Vec<crate::clone::ActiveTask> {
     host.active_tasks()
 }
 
-#[command(trust = always)]
-pub fn project_trust_status(host: &Host, path: PathBuf) -> IdeResult<crate::trust::TrustStatus> {
-    host.trust.status(&path)
-}
-
-#[command(trust = always)]
-pub fn project_trust_list(host: &Host) -> IdeResult<crate::trust::TrustDecisions> {
-    host.trust.decisions()
-}
-
-#[command(trust = always, desktop_body = async)]
-pub async fn project_trust_set(host: &Host, path: PathBuf, trusted: bool, folder: bool) -> IdeResult<()> {
-    host.set_project_trust(&path, trusted, folder).await
-}
-
-#[command(trust = always, desktop_body = async)]
-pub async fn project_trust_remove_location(host: &Host, path: PathBuf) -> IdeResult<()> {
-    host.trust.remove_location(&path)?;
-    host.refresh_project_trust().await
-}
-
 pub fn save_workspace(host: &Host, window: &str, name: &str, paths: Vec<std::path::PathBuf>) -> IdeResult<ProjectInfo> {
     let project = host.project(window)?;
     let previous = ide_workspace::workspace::Workspace::load(&project.root)?
         .ok_or_else(|| ide_core::IdeError::invalid("This folder is not a workspace"))?;
-    for path in paths.iter().filter(|p| !previous.projects.contains(p)) {
-        require_attachment_trust(host, path)?;
-    }
     if !previous.is_container(&project.root) && paths.first() != Some(&project.root) {
         return Err(ide_core::IdeError::invalid("The primary project cannot be detached"));
     }
@@ -305,13 +226,6 @@ pub fn save_workspace(host: &Host, window: &str, name: &str, paths: Vec<std::pat
     project.invalidate_scans();
     refresh_workspace(&project);
     Ok(info(&project))
-}
-
-fn require_attachment_trust(host: &Host, path: &Path) -> IdeResult<()> {
-    if !host.trust.trusted(path)? {
-        return Err(ide_core::IdeError::invalid("Trust the project before attaching it"));
-    }
-    Ok(())
 }
 
 fn keep_attachment_private(root: &Path, workspace: &ide_workspace::workspace::Workspace) -> IdeResult<()> {
@@ -358,34 +272,6 @@ pub fn rename(host: &Host, window: &str, name: &str) -> IdeResult<Arc<Project>> 
     Ok(project)
 }
 
-/// Attaches a trusted folder without replacing the current project.
-pub fn attach_workspace(host: &Host, window: &str, path: &Path) -> IdeResult<ide_core::IpcPath> {
-    let project = host.project(window)?;
-    let path = dunce::canonicalize(path)?;
-    if project.light {
-        return Err(ide_core::IdeError::invalid("Open a project before attaching a folder"));
-    }
-    if path == project.root {
-        return Ok(project.root.clone().into());
-    }
-    require_attachment_trust(host, &path)?;
-    if let Some(mut workspace) = ide_workspace::workspace::Workspace::load(&project.root)? {
-        if !workspace.projects.contains(&path) {
-            workspace.projects.push(path);
-            save_workspace(host, window, &workspace.name, workspace.projects)?;
-        }
-    } else {
-        let workspace = ide_workspace::workspace::Workspace::attach(
-            &project.root,
-            &info(&project).name,
-            vec![project.root.clone(), path],
-        )?;
-        keep_attachment_private(&project.root, &workspace)?;
-        refresh_workspace(&project);
-    }
-    Ok(project.root.clone().into())
-}
-
 /// What [`set_settings`] changed; the caller tells the windows.
 pub struct SettingsApplied {
     pub settings: Settings,
@@ -416,20 +302,6 @@ pub fn set_settings(
         host.apply_proxy();
         return Ok(SettingsApplied { settings: settings_get(host, window), project_scope, roots_changed: None });
     };
-    let Some(mut value) = host.take_settings_sync_password(key, value)? else {
-        return Ok(SettingsApplied { settings: settings_get(host, window), project_scope, roots_changed: None });
-    };
-    // One canonical spelling per linked POM, including a project outside the opened root.
-    if project_scope
-        && key == "languages.java.maven.linkedProjects"
-        && let Some(project) = current.as_ref()
-        && let Some(list) = value.as_array()
-    {
-        let poms: Vec<String> = list.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect();
-        if poms.len() == list.len() {
-            value = serde_json::json!(ide_build::maven::normalize_linked_poms(&project.root, &poms));
-        }
-    }
     let settings = match &current {
         Some(p) if project_scope => p.settings.set(scope, key, value)?,
         Some(p) => {
@@ -488,12 +360,6 @@ pub fn set_settings(
             }
         });
     }
-    if key == "ssh" || key.starts_with("ssh.") {
-        host.ssh.set_configs(host.global_settings.effective().ssh.configs);
-    }
-    if key == "languages" || key == "languages.java" || key.starts_with("languages.java.addedJdks") {
-        host.apply_added_jdks();
-    }
     if key == "vcs" || key == "vcs.git" || key == "vcs.git.executable" {
         host.apply_git_executable();
     }
@@ -505,106 +371,11 @@ pub fn set_settings(
             }
         });
     }
-    if ["languages", "languages.swift", "languages.swift.xcode"].contains(&key) {
-        // An untrusted project keeps no Xcode of its own (see `xcode_env`).
-        for project in affected().into_iter().filter(|p| p.is_trusted()) {
-            host.runtime.spawn(async move { crate::xcode_env::apply_and_restart(&project).await });
-        }
-    }
-    // `flutter daemon` and DevTools run on the Flutter SDK; the next request starts DevTools again.
-    if ["languages", "languages.flutter", "languages.flutter.sdk"].contains(&key) {
-        for project in affected() {
-            project.flutter.sdk_changed();
-            project.devtools.stop();
-        }
-    }
     if is_proxy {
         host.apply_proxy();
     }
-    if key == "agents" || key == "agents.mcpServers" || key.starts_with("agents.mcpServers.") {
-        for project in affected() {
-            project.agents.notify_mcp_servers_changed();
-        }
-    }
-    // A skill, memory, or agent-plugin policy change re-resolves the modes; an idle session restarts to pick them up.
-    if key == "agents"
-        || key == "agents.skills"
-        || key.starts_with("agents.skills.")
-        || key == "agents.memory"
-        || key.starts_with("agents.memory.")
-        || key == "agents.plugins"
-        || key.starts_with("agents.plugins.")
-    {
-        for project in affected() {
-            project.agents.notify_mcp_servers_changed();
-        }
-    }
-    // A new interpreter / toolchain / server executable restarts the language servers it affects.
-    // So do inspections that are compiler options (`ide-sdk` `configure_java_compiler`).
-    let code_style = key == "editor"
-        || key == "editor.codeStyle"
-        || key.starts_with("editor.codeStyle.")
-        || key == "editor.inlay"
-        || key.starts_with("editor.inlay.")
-        || key == "inspections"
-        || key.starts_with("inspections.")
-        || key == "files"
-        || key == "files.composeFileOverrides"
-        || key.starts_with("files.composeFileOverrides.")
-        // JSON Schema Mappings reach the JSON and YAML servers as settings.
-        || key == "jsonSchemas"
-        || key.starts_with("jsonSchemas.");
-    let toolchain = ["languages", "tools", "languageServers", "projectStructure"]
-        .iter()
-        .any(|k| key == *k || key.starts_with(&format!("{k}.")));
-    // Changing the UI language restarts running language servers so they re-initialize with the new locale.
-    let appearance_locale = key == "appearance" || key == "appearance.locale";
-    // A run target chosen as the Python interpreter (or changed) needs a snapshot of its libraries.
-    if ["languages", "languages.python", "languages.python.interpreter", "runTargets"].contains(&key) {
-        for project in affected() {
-            crate::ops::sdk::container_python::ensure(host, &project);
-        }
-    }
-    // Code style only reaches servers as settings (e.g. jdtls' formatter profile); builds don't depend on it.
-    if code_style || toolchain || appearance_locale {
-        for project in affected() {
-            if (toolchain || appearance_locale)
-                && let Some(bridge) = &project.kotlin_bridge
-            {
-                bridge.schedule();
-            }
-            let lsp = project.lsp.clone();
-            host.runtime.spawn(async move { lsp.reconfigure().await });
-        }
-    }
-    let roots_changed = key == "projectStructure"
-        || key.starts_with("projectStructure.")
-        || "languages.java.maven.unlinkedProjects".starts_with(key)
-        || "languages.java.maven.linkedProjects".starts_with(key)
-        || "languages.java.gradle.linkedProjects".starts_with(key);
-    // Content roots and excludes (files.exclude, ignored names, excluded folders) reach the
-    // index and the watchers without reopening the project (the rescan runs in the background).
-    if roots_changed || key == "files" || key.starts_with("files.") {
-        let mut affected = affected();
-        // A workspace open in another window may hold this project: its excluded folders apply there.
-        if roots_changed
-            && project_scope
-            && let Some(own) = &current
-        {
-            affected.extend(host.projects().into_iter().filter(|p| p.member_excludes.read().contains_key(&own.root)));
-        }
-        host.runtime.spawn_blocking(move || {
-            for project in affected {
-                project.refresh_index_scope();
-            }
-        });
-    }
-    let roots_changed = current.as_ref().filter(|_| roots_changed && project_scope).map(|p| p.root.clone().into());
-    Ok(SettingsApplied {
-        settings: host.with_settings_sync_password(host.with_proxy_password(settings)),
-        project_scope,
-        roots_changed,
-    })
+    let roots_changed = None;
+    Ok(SettingsApplied { settings: host.with_proxy_password(settings), project_scope, roots_changed })
 }
 
 /// Reads the GitHub CLI (`gh`) keyring accounts and which account applies to `window`'s project.
@@ -613,7 +384,6 @@ pub async fn gh_project_account_status(
     host: &Arc<Host>,
     window: &str,
 ) -> IdeResult<crate::github_auth::GhProjectAccountStatus> {
-    host.require_trust_if_project(window)?;
     let current = host.project(window).ok().filter(|p| !p.light);
     let global_account = host.global_settings.effective().vcs.github.account;
     host.blocking(move || match current {
@@ -631,7 +401,6 @@ pub async fn gh_set_project_account(
     window: &str,
     account: String,
 ) -> IdeResult<crate::github_auth::GhProjectAccountStatus> {
-    host.require_trust_if_project(window)?;
     let trimmed = account.trim().to_owned();
     if !trimmed.is_empty() && !crate::github_auth::is_valid_github_login(&trimmed) {
         return Err(ide_core::IdeError::invalid(format!("invalid GitHub account login: {trimmed}")));
@@ -650,55 +419,6 @@ pub async fn gh_set_project_account(
     .await
 }
 
-/// The projects in `folders` (Build tool files, solutions, Cargo / Go / Node manifests…), for the
-/// workspace dialog's Add Projects. On the host the window's commands run on, so a remote window
-/// lists the remote machine's folders. Cancel with `cancel_request(request)`.
-#[command(trust = always)]
-pub async fn workspace_discover_projects(
-    host: &Host,
-    request: RequestId,
-    folders: Vec<PathBuf>,
-) -> IdeResult<ide_workspace::project_discovery::ProjectDiscovery> {
-    let cancel = host.begin_request(request);
-    let result = host.blocking(move || ide_workspace::project_discovery::discover(folders, &cancel)).await;
-    host.end_request(request);
-    result
-}
-
-/// New Workspace…: writes a workspace of `projects` named `name` at `path` and returns its root.
-#[command(trust = always)]
-pub async fn workspace_create(
-    host: &Host,
-    path: PathBuf,
-    name: String,
-    projects: Vec<PathBuf>,
-) -> IdeResult<ide_core::IpcPath> {
-    host.blocking(move || {
-        ide_workspace::workspace::Workspace::save(&path, &name, projects, true)?;
-        Ok(dunce::canonicalize(path)?.into())
-    })
-    .await
-}
-
-/// Manage Workspace: renames the window's workspace and sets its projects.
-#[command(trust = always, desktop_body = async)]
-pub async fn workspace_update(
-    host: &Arc<Host>,
-    window: &str,
-    name: String,
-    projects: Vec<PathBuf>,
-) -> IdeResult<ProjectInfo> {
-    let (h, window) = (host.clone(), window.to_owned());
-    host.blocking(move || save_workspace(&h, &window, &name, projects)).await
-}
-
-/// Attaches the trusted folder `path` to the window's project as a workspace member.
-#[command(trust = always, desktop_body = async)]
-pub async fn workspace_attach(host: &Arc<Host>, window: &str, path: PathBuf) -> IdeResult<ide_core::IpcPath> {
-    let (h, window) = (host.clone(), window.to_owned());
-    host.blocking(move || attach_workspace(&h, &window, &path)).await
-}
-
 ide_command::domain!(
     project:
     active_tasks,
@@ -710,19 +430,10 @@ ide_command::domain!(
     open_project,
     project_current,
     project_roots,
-    project_trust_list,
-    project_trust_remove_location,
-    project_trust_set,
-    project_trust_status,
-    project_workspace_member_set,
     project_workspace_members,
     remote_idle_timeout_minutes,
     settings_get,
     settings_get_global,
     settings_removed_theme,
     settings_set,
-    workspace_attach,
-    workspace_create,
-    workspace_discover_projects,
-    workspace_update,
 );

@@ -2,7 +2,6 @@
 import type { ReactNode } from "react";
 import { create } from "zustand";
 import { call, commands, isTauri, onIdeEvent } from "@/platform/ipc";
-import { buildToolRecovery } from "@/platform/buildToolRecovery";
 import { tx, txTemplate } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
 import type { NotificationService } from "./contributions";
@@ -32,13 +31,7 @@ export interface IdeNotification {
 /** Notification groups shown in Settings › Appearance & Behavior › Notifications. */
 export const NOTIFICATION_GROUPS: ReadonlyArray<{ id: string; title: string }> = [
   { id: "system", title: "System Messages" },
-  { id: "lsp", title: "Language Servers" },
   { id: "vcs", title: "Version Control" },
-  { id: "run", title: "Run and Debug" },
-  { id: "tools", title: "External Tools" },
-  { id: "search", title: "Find in Files" },
-  { id: "plugins", title: "Plugins" },
-  { id: "terminal", title: "Terminal" },
   { id: "updates", title: "IDE Updates" },
   { id: "distractionFree", title: "Distraction Free Mode" },
   { id: "systemHotkeys", title: "Shortcut Conflicts" },
@@ -264,12 +257,10 @@ export function installNotifyEvents(): () => void {
     "notify",
     // Backend text may carry values (paths, names); `{name}` catalog templates translate it.
     (e) => {
-      const recovery = e.body ? buildToolRecovery(e.body) : undefined;
       void notify({
         level: e.level,
         title: txTemplate(e.title),
-        ...recovery,
-        body: recovery ? txTemplate(recovery.body) : undefined,
+        body: e.body ? txTemplate(e.body) : undefined,
       });
     },
   );

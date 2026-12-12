@@ -2,8 +2,8 @@
  * `languages.*` (interpreters / toolchains) and `projectStructure.*` settings:
  * shape, defaults and normalisation (mirrors `ide-core::settings`).
  */
-import { useMemo } from "react";
 import type { MarkdownPreviewLayout, MarkdownSoftLineBreaks, MdxExecutionPolicy } from "@/bindings";
+import { useMemo } from "react";
 import { useProject } from "./project";
 
 export interface GoBuildTags {
@@ -447,24 +447,6 @@ export function normalizeFolder(path: string): string {
     .replace(/^\/+|\/+$/g, "");
 }
 
-/**
- * A Project Structure library class entry (a jar, a folder, or a folder with a `*.jar` or recursive
- * jar glob; absolute or relative) as a `/` path relative to `root` when inside it, plus its glob.
- */
-export function libraryClassEntry(
-  entry: string,
-  root: string,
-): { path: string; glob: "none" | "shallow" | "recursive" } | null {
-  let s = entry.trim().replace(/\\/g, "/");
-  if (!s) return null;
-  let glob: "none" | "shallow" | "recursive" = "none";
-  if (s.endsWith("/**/*.jar")) [s, glob] = [s.slice(0, -"/**/*.jar".length), "recursive"];
-  else if (s.endsWith("/*.jar")) [s, glob] = [s.slice(0, -"/*.jar".length), "shallow"];
-  const base = root.replace(/\\/g, "/").replace(/\/+$/, "");
-  const path = s === base ? "" : s.startsWith(`${base}/`) ? s.slice(base.length + 1) : s;
-  return { path: normalizeFolder(path), glob };
-}
-
 /** A stored preview font size within IDEA's 8..72, or `null` (follow the editor font). */
 const previewSize = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(72, Math.max(8, Math.round(v))) : null;
@@ -648,45 +630,6 @@ export function validateLanguages(raw: unknown): LanguagesValid {
           : null,
     },
   };
-}
-
-/**
- * Markdown preview (and notebook Markdown cell) font size in px: Languages &
- * Frameworks › Markdown, else the editor font size, as IDEA defaults it.
- */
-export function markdownPreviewFontSize(settings: unknown): number {
-  const s = obj(settings);
-  const editorSize = obj(s.editor).fontSize;
-  return (
-    previewSize(obj(obj(s.languages).markdown).previewFontSize) ??
-    // 13: the editor's default font size.
-    (typeof editorSize === "number" && editorSize > 0 ? editorSize : 13)
-  );
-}
-
-/** Languages & Frameworks › Markdown › Commands of `settings`. */
-export function markdownCommandSettings(
-  settings: unknown,
-): Pick<LanguagesValid["markdown"], "runCommands" | "commandDirectory"> {
-  const markdown = validateLanguages(obj(settings).languages).markdown;
-  return { runCommands: markdown.runCommands, commandDirectory: markdown.commandDirectory };
-}
-
-/** Reactive `markdownPreviewFontSize` of the open project. */
-export function useMarkdownPreviewFontSize(): number {
-  return useProject((s) => markdownPreviewFontSize(s.settings));
-}
-
-export function useMarkdownPreviewLayout(): MarkdownPreviewLayout {
-  return useProject((s) => markdownPreviewLayout(s.settings?.languages?.markdown?.previewLayout));
-}
-
-export function useMarkdownSoftLineBreaks(): MarkdownSoftLineBreaks {
-  return useProject((s) => markdownSoftLineBreaks(s.settings?.languages?.markdown?.softLineBreaks));
-}
-
-export function useMdxExecutionPolicy(): MdxExecutionPolicy {
-  return useProject((s) => mdxExecutionPolicy(s.settings?.languages?.markdown?.mdxExecution));
 }
 
 function validateModuleDependencies(raw: unknown): ModuleDependencyValid[] {
@@ -937,16 +880,6 @@ export function unmarkedRoots(detected: readonly RootFolder[], ps: ProjectStruct
 export function restoreDetected(ps: ProjectStructureValid, detected: readonly RootFolder[]): ProjectStructureValid {
   return { ...ps, unmarked: ps.unmarked.filter((p) => !detected.some((d) => d.path === folderKey(p))) };
 }
-
-/** Settings keys of `ProjectStructureValid`, in a stable order. */
-export const PROJECT_STRUCTURE_KEYS = [
-  "sourceRoots",
-  "testRoots",
-  "resourceRoots",
-  "testResourceRoots",
-  "excluded",
-  "unmarked",
-] as const satisfies ReadonlyArray<FolderListKey>;
 
 /** Effective Project Structure of the open project (reactive). */
 export function useProjectStructure(): ProjectStructureValid {

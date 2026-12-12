@@ -6,9 +6,6 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
   return { ...real, call: vi.fn() };
 });
 
-// Writing the View Options settings goes through the backend; the tests set them directly.
-vi.mock("../settingsUi", () => ({ saveVcsSetting: vi.fn(async () => undefined) }));
-
 vi.mock("../DiffEditor", () => ({
   DiffEditor: ({ input }: { input: { data: { path: string } } }) => (
     <div data-testid="diff-preview" data-path={input.data.path} />
@@ -18,15 +15,13 @@ vi.mock("../DiffEditor", () => ({
 const openDiffDialog = vi.hoisted(() => vi.fn());
 vi.mock("../diffDialog", () => ({ openDiffDialog }));
 
-import { ChangesTree, LocalChangesView, nodeMenu, doubleClickMenu, DOUBLE_CLICK_KEY } from "../CommitView";
-import { saveVcsSetting } from "../settingsUi";
+import { ChangesTree, LocalChangesView, nodeMenu } from "../CommitView";
 import type { ChangeNode } from "../changes";
 import { setDiffPreview, useCommit } from "../commitStore";
 import { useVcs } from "../store";
 import { useToolWindowLayout } from "@/workbench/toolwindows/store";
 import type { FileStatus, Settings } from "@/bindings";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 import { provideEditorService } from "@/workbench/contributions";
 
 /** Editor tabs the diffs open in (openDiff → the editor service). */
@@ -89,7 +84,7 @@ describe("Local Changes diff preview (#710)", () => {
     expect(screen.queryByTestId("diff-preview")).toBeNull();
   });
 
-  it("previews keyboard selection and opens the source file on Enter and double click", async () => {
+  it("previews keyboard selection and opens diffs on Enter and double click", async () => {
     useVcs.setState({
       status: ["a.ts", "b.ts"].map((name) => ({
         path: `/p/${name}`,
@@ -110,11 +105,10 @@ describe("Local Changes diff preview (#710)", () => {
     expect(tree).toHaveFocus();
     expect(openInput).not.toHaveBeenCalled();
     fireEvent.keyDown(tree, { key: "Enter" });
-    await vi.waitFor(() => expect(openFile).toHaveBeenLastCalledWith("/p/b.ts", { focus: true }));
-    expect(openDiffDialog).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(openDiffDialog).toHaveBeenCalledTimes(1));
     fireEvent.doubleClick(screen.getByText("a.ts"));
-    await vi.waitFor(() => expect(openFile).toHaveBeenLastCalledWith("/p/a.ts", { focus: true }));
-    expect(openInput).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(openDiffDialog).toHaveBeenCalledTimes(2));
+    expect(openFile).not.toHaveBeenCalled();
   });
 
   it("turns off via the View Options toggle, persists, and keeps the tree alone", () => {
@@ -198,71 +192,6 @@ describe("Changes tree diffs follow the commit interface setting (#1863)", () =>
     expect(group()).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("keeps each remote host and the local project separate when they share a root", () => {
-    useProject.setState({ project: { root: "/p" } as never });
-    useVcs.setState({ status: [{ ...file, unstaged: "untracked" }] });
-    const connect = (config: string | null) =>
-      act(() =>
-        useRemote.setState({
-          session: config
-            ? { target: { kind: "ssh", config }, root: "/p", host: config, os: "linux", commands: [] }
-            : null,
-        }),
-      );
-    const group = () => screen.getByRole("treeitem", { name: /Unversioned Files/ });
-    try {
-      connect("first");
-      render(<ChangesTree mode="local" />);
-      expect(group()).toHaveAttribute("aria-expanded", "false");
-      fireEvent.mouseDown(group().querySelector("[data-tree-toggle]")!, { button: 0 });
-      expect(group()).toHaveAttribute("aria-expanded", "true");
-      connect("second");
-      expect(group()).toHaveAttribute("aria-expanded", "false");
-      connect(null);
-      expect(group()).toHaveAttribute("aria-expanded", "false");
-      connect("first");
-      expect(group()).toHaveAttribute("aria-expanded", "true");
-    } finally {
-      connect(null);
-    }
-  });
-
-  it.each([
-    ["Changes", "modified"],
-    ["Unversioned Files", "untracked"],
-  ] as const)("opens the working files in the selected %s group with F4", async (group, kind) => {
-    modal(false);
-    useVcs.setState({
-      status: [
-        { ...file, unstaged: kind },
-        { ...file, path: "/p/src/b.ts", relPath: "src/b.ts", unstaged: kind },
-        { ...file, path: "/p/gone.ts", relPath: "gone.ts", unstaged: "deleted" },
-        { ...file, path: "/p/nested/", relPath: "nested/", unstaged: "untracked" },
-        { ...file, path: "/p/other.ts", relPath: "other.ts", unstaged: kind === "modified" ? "untracked" : "modified" },
-      ],
-    });
-    render(<ChangesTree mode="commit" />);
-
-    fireEvent.mouseDown(screen.getByText(group, { exact: true }), { button: 0 });
-    fireEvent.keyDown(screen.getByRole("tree", { name: "Changes" }), { key: "F4" });
-
-    await vi.waitFor(() =>
-      expect(openFile.mock.calls).toEqual([
-        ["/p/src/a.ts", { focus: false }],
-        ["/p/src/b.ts", { focus: true }],
-      ]),
-    );
-    expect(openInput).not.toHaveBeenCalled();
-  });
-
-  it("opens the source file of a double-clicked file with the modal interface", async () => {
-    render(<ChangesTree mode="local" />);
-    await activate();
-    await vi.waitFor(() => expect(openFile.mock.calls).toEqual([["/p/src/a.ts", { focus: true }]]));
-    expect(openDiffDialog).not.toHaveBeenCalled();
-    expect(openInput).not.toHaveBeenCalled();
-  });
-
   it("opens the diff in front with the modal interface when asked to", async () => {
     commitSettings({ nonModal: false, doubleClickOpensDiff: true });
     render(<ChangesTree mode="local" />);
@@ -283,25 +212,6 @@ describe("Changes tree diffs follow the commit interface setting (#1863)", () =>
     expect(openDiffDialog).not.toHaveBeenCalled();
   });
 
-  it("opens the source file with the non-modal interface when asked to", async () => {
-    commitSettings({ nonModal: true, doubleClickOpensDiff: false });
-    render(<ChangesTree mode="commit" />);
-    await activate();
-    await vi.waitFor(() => expect(openFile.mock.calls).toEqual([["/p/src/a.ts", { focus: true }]]));
-    expect(openInput).not.toHaveBeenCalled();
-    expect(openDiffDialog).not.toHaveBeenCalled();
-  });
-
-  it("follows the setting again once it is unset", async () => {
-    commitSettings({ nonModal: false, doubleClickOpensDiff: true });
-    render(<ChangesTree mode="local" />);
-    await activate();
-    await vi.waitFor(() => expect(openDiffDialog).toHaveBeenCalledTimes(1));
-    act(() => commitSettings({ nonModal: false, doubleClickOpensDiff: null }));
-    await activate();
-    await vi.waitFor(() => expect(openFile.mock.calls).toEqual([["/p/src/a.ts", { focus: true }]]));
-  });
-
   it("goes by the setting, not by which tree shows the file", async () => {
     modal(false);
     render(<ChangesTree mode="local" />);
@@ -310,27 +220,16 @@ describe("Changes tree diffs follow the commit interface setting (#1863)", () =>
     expect(openDiffDialog).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { label: "source with the modal interface", nonModal: false, doubleClickOpensDiff: undefined, diff: false },
-    { label: "diff with the non-modal interface", nonModal: true, doubleClickOpensDiff: undefined, diff: true },
-    { label: "diff overriding the modal interface", nonModal: false, doubleClickOpensDiff: true, diff: true },
-    { label: "source overriding the non-modal interface", nonModal: true, doubleClickOpensDiff: false, diff: false },
-  ])("Enter matches double-click: $label", async ({ nonModal, doubleClickOpensDiff, diff }) => {
-    commitSettings({ nonModal, doubleClickOpensDiff });
+  it.each([false, true])("Enter opens a diff even with a saved source preference (nonModal=%s)", async (nonModal) => {
+    commitSettings({ nonModal, doubleClickOpensDiff: false });
     render(<ChangesTree mode="local" />);
     const tree = await screen.findByRole("tree", { name: "Changes" });
     tree.focus();
     fireEvent.keyDown(tree, { key: "Home" });
     fireEvent.keyDown(tree, { key: "ArrowDown" });
     fireEvent.keyDown(tree, { key: "Enter" });
-    if (diff) {
-      await vi.waitFor(() => expect(nonModal ? openInput : openDiffDialog).toHaveBeenCalledTimes(1));
-      expect(openFile).not.toHaveBeenCalled();
-    } else {
-      await vi.waitFor(() => expect(openFile.mock.calls).toEqual([["/p/src/a.ts", { focus: true }]]));
-      expect(openDiffDialog).not.toHaveBeenCalled();
-      expect(openInput).not.toHaveBeenCalled();
-    }
+    await vi.waitFor(() => expect(nonModal ? openInput : openDiffDialog).toHaveBeenCalledTimes(1));
+    expect(openFile).not.toHaveBeenCalled();
   });
 
   it("opens the Commit dialog's files as a front diff window, whatever Show on Double-Click says", async () => {
@@ -373,39 +272,5 @@ describe("Changes tree diffs follow the commit interface setting (#1863)", () =>
     (show as { run: () => void }).run();
     await vi.waitFor(() => expect(openInput).toHaveBeenCalledTimes(1));
     expect(openDiffDialog).not.toHaveBeenCalled();
-  });
-});
-
-describe("View Options › Show on Double-Click", () => {
-  const items = (value: boolean | null) => {
-    const menu = doubleClickMenu(value);
-    const sub = menu.find((m) => m.kind !== "separator" && "label" in m && m.label === "Show on Double-Click");
-    return (sub as { submenu: { label?: string; checked?: boolean }[] }).submenu.filter((m) => m.label);
-  };
-
-  it.each([
-    [null, ["Follow the Interface"]],
-    [true, ["Diff"]],
-    [false, ["Source"]],
-  ] as const)("checks exactly one choice for %s", (value, expected) => {
-    expect(
-      items(value)
-        .filter((m) => m.checked)
-        .map((m) => m.label),
-    ).toEqual([...expected]);
-    expect(items(value)).toHaveLength(3);
-  });
-
-  it("writes the choice, and null for Follow the Interface", () => {
-    vi.mocked(saveVcsSetting).mockClear();
-    for (const [label, value] of [
-      ["Follow the Interface", null],
-      ["Diff", true],
-      ["Source", false],
-    ] as const) {
-      const item = items(null).find((m) => m.label === label) as { run: () => void };
-      item.run();
-      expect(saveVcsSetting).toHaveBeenLastCalledWith(DOUBLE_CLICK_KEY, value);
-    }
   });
 });

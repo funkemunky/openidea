@@ -26,12 +26,6 @@ import { executeAction } from "@/platform/actions";
 import { setContext } from "@/platform/context";
 import { useEditorPrefs } from "@/platform/editorSettings";
 import { basename, dirname } from "@/platform/project";
-import {
-  isMaterializedJavaCandidate,
-  requestLibrarySourceOrigin,
-  sourceOriginContainer,
-  useLibrarySourceOrigins,
-} from "@/platform/libraryOrigin";
 import { gitRevisionOf } from "@/platform/virtualDocs";
 import {
   EDITOR_TAB_MIME,
@@ -61,7 +55,6 @@ import { EmptyEditor } from "@/workbench/EditorArea";
 import {
   acquirePopup,
   EmptyState,
-  fileIconName,
   IconButton,
   Menu,
   SplitGroup,
@@ -302,17 +295,6 @@ function PaneView({ paneId }: { paneId: string }) {
   const tabIcons = useFileDecorations(useShallow(() => paths.map((p) => getFileDecoration(p)?.tabIcon)));
   const errors = useFileDecorations(useShallow(() => paths.map((p) => !!p && !!getFileDecoration(p)?.error)));
   const fileColors = useFileColors("editorTabs");
-  const origins = useLibrarySourceOrigins(useShallow((s) => paths.map((p) => (p ? (s.byPath[p] ?? null) : null))));
-  const originVersion = useLibrarySourceOrigins((s) => s.version);
-
-  useEffect(() => {
-    for (const t of tabs) {
-      if (t.input.kind === "file" && isMaterializedJavaCandidate(t.input.path)) {
-        void requestLibrarySourceOrigin(t.input.path);
-      }
-    }
-  }, [tabs, originVersion]);
-
   const hints = useTitleHints();
   const [dropZone, setDropZone] = useState<DropZone | null>(null);
   const renameTarget = useTabRename((s) => (s.target?.paneId === paneId ? s.target : null));
@@ -355,9 +337,8 @@ function PaneView({ paneId }: { paneId: string }) {
     void tintRevision;
     const names = tabs.map((t) => tabTitle(t.input, kinds));
     return tabs.map((t, i) => {
-      const origin = t.input.kind === "file" ? origins[i] : null;
       const rawName = names[i]!;
-      const full = origin?.decompiled ? rawName.replace(/\.java$/i, ".class") : rawName;
+      const full = rawName;
       const dot = full.lastIndexOf(".");
       const kindTint = tabTint(t.input, kinds);
       const tint =
@@ -376,11 +357,6 @@ function PaneView({ paneId }: { paneId: string }) {
       const file = t.input.kind === "file" && t.input.path ? files.get(t.input.path) : undefined;
       const title = markModified && dirty[i] ? `*${name}` : name;
       const prefix = t.input.kind === "file" && dupe ? (dupe.endsWith("/") ? dupe : `${dupe}/`) : null;
-      const originTooltip = origin
-        ? showFullPathOnHover
-          ? `${sourceOriginContainer(origin)}\n${t.input.path ?? name}`
-          : sourceOriginContainer(origin)
-        : null;
       return {
         id: t.id,
         label: prefix ? (
@@ -400,7 +376,7 @@ function PaneView({ paneId }: { paneId: string }) {
         verbatim: true,
         icon: showFileIcon
           ? t.input.kind === "file" && t.input.path
-            ? (tabIcons[i] ?? (origin?.decompiled ? fileIconName(full) : file?.icon))
+            ? (tabIcons[i] ?? file?.icon)
             : tabIcon(t.input, kinds)
           : undefined,
         italic: t.preview,
@@ -415,7 +391,7 @@ function PaneView({ paneId }: { paneId: string }) {
         // A decoration-tinted tab keeps the full `--tint-strength`; only the softer file
         // colour drops to `--file-tint-strength`, so a table matches its console.
         tintStrength: tints[i] || kindTint ? undefined : "var(--file-tint-strength)",
-        tooltip: originTooltip ?? virtualTooltip(t.input) ?? (showFullPathOnHover ? (t.input.path ?? name) : undefined),
+        tooltip: virtualTooltip(t.input) ?? (showFullPathOnHover ? (t.input.path ?? name) : undefined),
         trailing: kindMark,
         editor:
           editing?.tabId === t.id ? (
@@ -440,7 +416,6 @@ function PaneView({ paneId }: { paneId: string }) {
     tints,
     tabLabels,
     tabIcons,
-    origins,
     fileColors,
     hints,
     showExtension,

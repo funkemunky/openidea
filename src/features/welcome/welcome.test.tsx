@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import type { RecentProject, RemoteTarget, Settings } from "@/platform/ipc";
+import type { RecentProject, Settings } from "@/platform/ipc";
 
 const settingsSet = vi.fn();
 const removeRecentProject = vi.fn();
@@ -33,11 +33,9 @@ vi.mock("@tauri-apps/api/webview", () => ({
 
 import { setLocale } from "@/platform/i18n";
 import { registerActions } from "@/platform/actions";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { usePlatform } from "@/platform/platformInfo";
 import { useProject } from "@/platform/project";
-import { remoteLocation, useRemote } from "@/platform/remote";
-import { ContextMenuHost, resolveMenuItems } from "@/ui";
+import { ContextMenuHost } from "@/ui";
 import { registerSettingsPage } from "@/workbench/contributions";
 import { MessagesHost } from "@/workbench/messages";
 import { projectInitials } from "@/workbench/projectColor";
@@ -103,19 +101,15 @@ describe("Welcome › Projects", () => {
     expect(screen.getByRole("button", { name: "Open" })).toBeTruthy();
   });
 
-  it("creates or opens a workspace from More Actions", async () => {
-    const create = vi.fn();
-    const dispose = registerActions([
-      { id: "workspace.create", title: "New Workspace…", run: create },
-      { id: "workspace.open", title: "Open Workspace…", run: () => {} },
-    ]);
+  it("offers repository actions without workspace creation", async () => {
+    const clone = vi.fn();
+    const dispose = registerActions([{ id: "vcs.clone", title: "Clone Repository", run: clone }]);
     try {
       await renderWelcome();
-      fireEvent.click(screen.getByRole("button", { name: "More Actions" }));
-      expect(screen.getByRole("menuitem", { name: "Open Workspace…" })).toBeTruthy();
-      fireEvent.click(screen.getByRole("menuitem", { name: "New Workspace…" }));
+      expect(screen.queryByRole("button", { name: "More Actions" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Clone Repository" }));
       await act(async () => {});
-      expect(create).toHaveBeenCalled();
+      expect(clone).toHaveBeenCalled();
     } finally {
       dispose();
     }
@@ -248,47 +242,6 @@ describe("Welcome › Projects", () => {
     }
   });
 
-  it.each<{ entry: string; target: RemoteTarget | null; shown: boolean }>([
-    { entry: "a local project", target: null, shown: true },
-    { entry: "an SSH project", target: { kind: "ssh", config: "box" }, shown: false },
-    {
-      entry: "a dev-container project",
-      target: { kind: "devContainer", folder: "/Users/me/app", config: "" },
-      shown: false,
-    },
-  ])("offers the file manager for $entry only when this desktop has its folder", ({ target, shown }) => {
-    const path = target ? remoteLocation(target, "/home/me/app") : "/Users/me/app";
-    const items = resolveMenuItems(recentMenu(p("app", path)));
-    expect(items.some((i) => i.key === "reveal")).toBe(shown);
-  });
-
-  it("changes any recent project's colour, and a local one's icon", async () => {
-    const { useTabColorPicker } = await import("@/workbench/TabColorPicker");
-    const local = resolveMenuItems(recentMenu(p("app", "/Users/me/app")));
-    expect(local.map((i) => i.key)).toEqual(expect.arrayContaining(["color", "icon"]));
-    // Nothing to reset until the project shows an icon set here.
-    expect(local.some((i) => i.key === "resetIcon")).toBe(false);
-    local.find((i) => i.key === "color")!.run!();
-    expect(useTabColorPicker.getState().target).toMatchObject({ root: "/Users/me/app", name: "app" });
-    useTabColorPicker.setState({ target: null });
-    const remote = resolveMenuItems(recentMenu(p("app", remoteLocation({ kind: "ssh", config: "box" }, "/srv/app"))));
-    expect(remote.map((i) => i.key)).toContain("color");
-    expect(remote.map((i) => i.key)).not.toContain("icon");
-  });
-
-  it("reveals a local recent project from an SSH window's project switcher", async () => {
-    useRemote.setState({
-      session: { target: { kind: "ssh", config: "box" }, root: "/srv/app", host: "box", os: "linux", commands: [] },
-    });
-    try {
-      resolveMenuItems(recentMenu(p("app", "/Users/me/app"))).find((i) => i.key === "reveal")!.run!();
-      await act(async () => {});
-      expect(revealItemInDir).toHaveBeenCalledExactlyOnceWith("/Users/me/app");
-    } finally {
-      useRemote.setState({ session: null });
-    }
-  });
-
   it("shows the landing page without recent projects", async () => {
     recent = [];
     await renderWelcome();
@@ -296,10 +249,12 @@ describe("Welcome › Projects", () => {
     expect(screen.queryByLabelText("Search projects")).toBeNull();
   });
 
-  it("shows local and remote projects in one MRU list, ignoring old collapsed hosts", async () => {
+  it("keeps local projects while omitting stored remote projects", async () => {
     recent = [
       { name: "gocommon", path: "/Users/me/git/gocommon", branch: "main", openedAtMs: 70 },
       { name: "openidea_all", path: "/Users/me/git/openidea_all", branch: null, openedAtMs: 40 },
+      { name: "old remote", path: "ssh://box/srv/repo", branch: null, openedAtMs: 100 },
+      { name: "old wsl", path: String.raw`\\wsl.localhost\Ubuntu\home\me\repo`, branch: null, openedAtMs: 90 },
     ];
     localStorage.setItem(
       "openidea.remote.recent",
@@ -327,75 +282,14 @@ describe("Welcome › Projects", () => {
         },
       ]),
     );
-    // Previously collapsed hosts must not hide any projects in the flat list.
-    localStorage.setItem("openidea.recent.collapsedHosts", JSON.stringify(["local", "ssh:dev@devbox:22"]));
     await renderWelcome();
-    const options = () => screen.getAllByRole("option");
-    expect(options().map((o) => o.textContent)).toEqual([
-      expect.stringContaining("openidea_alldev@devbox:22:/home/coder/git/openidea_all"),
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(2);
+    expect(options.map((o) => o.textContent)).toEqual([
       expect.stringContaining("gocommon~/git/gocommonmain"),
-      expect.stringContaining("gocommondev@devbox:22:/home/coder/git/gocommon"),
       expect.stringContaining("openidea_all~/git/openidea_all"),
-      expect.stringContaining("openidea_allUbuntu:/home/me/git/openidea_all"),
     ]);
-    expect(options().map((o) => !!o.querySelector("[data-remote-badge]"))).toEqual([true, false, true, false, true]);
-    expect(options().every((o) => !o.hasAttribute("aria-expanded"))).toBe(true);
-
-    const search = screen.getByLabelText("Search projects");
-    fireEvent.keyDown(search, { key: "ArrowDown" });
-    expect(options()[1]!.getAttribute("aria-selected")).toBe("true");
-    fireEvent.change(search, { target: { value: "devbox" } });
-    expect(options()).toHaveLength(2);
-    expect(options()[0]!.textContent).toContain("dev@devbox:22:/home/coder/git/openidea_all");
-    fireEvent.change(search, { target: { value: "" } });
-    expect(options()).toHaveLength(5);
-  });
-
-  it("excludes only the active remote location in RecentProjectsPopup, not a local folder at the same path", async () => {
-    const { RecentProjectsPopup, showRecentProjectsPopup, useRecentPopup } = await import("./RecentProjectsPopup");
-    recent = [{ name: "openidea_all", path: "/Users/me/git/openidea_all", branch: null, openedAtMs: 50 }];
-    const target: RemoteTarget = { kind: "ssh", config: "mbp" };
-    localStorage.setItem(
-      "openidea.remote.recent",
-      JSON.stringify([
-        {
-          target,
-          path: "/Users/me/git/openidea_all",
-          name: "openidea_all",
-          host: "mbp.local",
-          openedAtMs: 100,
-        },
-        {
-          target,
-          path: "/Users/me/git/gocommon",
-          name: "gocommon",
-          host: "mbp.local",
-          openedAtMs: 80,
-        },
-      ]),
-    );
-    useProject.setState({
-      project: { root: "/Users/me/git/openidea_all", name: "openidea_all", trusted: true, isGit: false, settings: {} },
-    });
-    useRemote.setState({
-      session: { target, root: "/Users/me/git/openidea_all", host: "mbp.local", os: "macos", commands: [] },
-    });
-    try {
-      render(<RecentProjectsPopup />);
-      act(() => showRecentProjectsPopup());
-      await act(async () => {});
-      const list = screen.getByRole("listbox", { name: "Recent projects" });
-      const texts = within(list)
-        .getAllByRole("option")
-        .map((o) => o.textContent);
-      expect(texts).toEqual([
-        expect.stringContaining("gocommonmbp.local:/Users/me/git/gocommon"),
-        expect.stringContaining("openidea_all~/git/openidea_all"),
-      ]);
-    } finally {
-      useRecentPopup.setState({ open: false });
-      useRemote.setState({ session: null });
-    }
+    expect(options.every((o) => !o.querySelector("[data-remote-badge]"))).toBe(true);
   });
 });
 

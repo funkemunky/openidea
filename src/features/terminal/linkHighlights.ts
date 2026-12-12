@@ -135,7 +135,7 @@ export function xtermLinksAt(
   y: number,
   activate: (link: TerminalLink, event: MouseEvent) => void,
 ): ILink[] | undefined {
-  const found = wrappedLinksAt(term.buffer.active, y - 1);
+  const found = wrappedLinksAt(term.buffer.active, y - 1).filter((entry) => entry.link.kind === "url");
   if (!found.length) return undefined;
   return found.map((l) => xtermLink(term, l, (event) => activate(l.link, event)));
 }
